@@ -301,9 +301,9 @@ Team(m){
   const rows=ex.map(s=>{const e=m.e.filter(x=>x.se===s), b=m.b.filter(x=>x.se===s), v=sum(b,val), o=L.filter(x=>x.se===s);
     const top=[...group(b,x=>x.p)].sort((a,c)=>c[1].length-a[1].length)[0];
     return [s,e.length,e.filter(x=>x.d>m.last-30*DAY).length,b.length,b.filter(x=>x.d>m.last-30*DAY).length,[cr(v),v],[e.length>=50?pct(b.length,e.length):'–',e.length>=50?b.length/e.length:-1],o.filter(x=>x.lt==='Hot').length,o.filter(x=>x.fu!=null&&x.fu<=m.last&&x.lt!=='Cold').length,top?top[0]:'–']}).sort((a,b)=>b[5][1]-a[5][1]);
-  const cms=[...group(m.b,x=>x.cm||'NOT RECORDED')].map(([n,a])=>[n,a.length,[cr(sum(a,val)),sum(a,val)],a.filter(x=>x.d>m.last-30*DAY).length]).sort((a,b)=>b[1]-a[1]);
+  const cms=[...group(m.b,x=>x.cm||x.se)].map(([n,a])=>[n,a.length,a.filter(x=>!x.cm).length,[cr(sum(a,val)),sum(a,val)],a.filter(x=>x.d>m.last-30*DAY).length]).sort((a,b)=>b[1]-a[1]);
   return card('Sales executives',table(['Executive','Walk-ins','Walk-ins 30d','Units','Units 30d','₹ Cr','Units ÷ walk-ins','Open Hot','Overdue Hot/Warm','Main project'],rows),'Conversion shows only for 50+ walk-ins. Lead mix differs by person and site, so compare people within the same project.')+
-   card('Closing managers',table(['Closing manager','Units','₹ Cr','Units 30d'],cms),'Blank Closing Manager fields show as Not recorded.');
+   card('Closing managers',table(['Closing manager','Units','Of which filled from Sales Executive','₹ Cr','Units 30d'],cms),'Where Closing Manager is blank in the booking sheet, the Sales Executive on that booking is counted.');
 },
 'Days & Time'(m){
   const we=Array(7).fill(0), wb=Array(7).fill(0);m.e.forEach(x=>we[new Date(x.d).getUTCDay()]++);m.base.forEach(x=>wb[new Date(x.d).getUTCDay()]++);
