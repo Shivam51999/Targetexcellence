@@ -31,7 +31,7 @@ th{position:sticky;top:0;background:#0e1730;color:var(--s1);cursor:pointer;font-
 .good{color:var(--good);text-shadow:0 0 8px rgba(57,255,136,.5)}.bad{color:var(--bad);text-shadow:0 0 8px rgba(255,77,109,.5)}.warn{color:var(--warn);text-shadow:0 0 8px rgba(255,197,61,.4)}
 .meter{height:14px;background:var(--soft);border:1px solid var(--line);border-radius:2px;overflow:hidden}.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--mag),var(--s1));box-shadow:0 0 16px var(--s1)}
 ol{margin:0;padding-left:20px}li{margin-bottom:7px}svg{width:100%;height:auto;display:block}svg text{fill:var(--mut);font-size:11px}svg rect{filter:drop-shadow(0 0 4px rgba(34,211,238,.7))}
-.drop{border:1px dashed #2a4370;text-align:center;padding:20px}summary{cursor:pointer}@media(max-width:520px){h1{font-size:18px;letter-spacing:1px;overflow-wrap:anywhere}input[type=file]{max-width:100%}.board{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.tile b,.sig b{font-size:19px;overflow-wrap:anywhere}}
+.drop{border:1px dashed #2a4370;text-align:center;padding:20px}summary{cursor:pointer}textarea{width:100%;margin-top:8px;font:600 16px Rajdhani,system-ui,sans-serif;color:var(--ink);background:#0a1122;border:1px solid #2a4370;border-radius:4px;padding:10px}.act{margin-bottom:6px}.primary{border-color:var(--s1);color:var(--s1)}@media(max-width:520px){h1{font-size:18px;letter-spacing:1px;overflow-wrap:anywhere}input[type=file]{max-width:100%}.board{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.tile b,.sig b{font-size:19px;overflow-wrap:anywhere}}
 </style>
 </head>
 <body>
@@ -155,7 +155,7 @@ async function restoreSheet(){
   say('Restoring…');
   try{const r=await call({action:'load'});
     E=new Map(unpack(r.tabs.Enquiries).map(x=>[x.id,x]));B=new Map(unpack(r.tabs.Bookings).map(x=>[x.key,x]));
-    await save();plan=null;render();say(`Restored ${E.size} walk-ins and ${B.size} bookings`,'good')}
+    await save();await storeMom();plan=null;render();say(`Restored ${E.size} walk-ins and ${B.size} bookings`,'good')}
   catch(e){say('Restore failed: '+e.message,'bad')}
 }
 $('bksave').onclick=backup;$('bkload').onclick=restoreSheet;
@@ -315,6 +315,70 @@ function copyTable(btn){
   const t=btn.closest('.card').querySelector('table'), txt=[...t.rows].map(r=>[...r.cells].map(c=>c.textContent).join('\t')).join('\n'), out=btn.nextElementSibling;
   navigator.clipboard.writeText(txt).then(()=>out.textContent=(t.rows.length-1)+' rows copied. Paste into Excel or WhatsApp.',()=>out.textContent='Copy was blocked by the browser.');
 }
+/* ---------- meetings (minutes and action points) ---------- */
+let M=new Map(), draft=null;
+const MH=['id','updated','deleted','date','type','title','attendees','notes','actions'];
+const todayISO=()=>{const n=new Date();return new Date(n.getTime()-n.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const blank=()=>({id:'M'+Date.now(),date:todayISO(),type:'Sales',title:'',attendees:'',notes:'',actions:[{task:'',owner:'',due:'',done:false}]});
+const keepDraft=()=>setPref('draft',JSON.stringify(draft));
+async function loadMom(){
+  try{const d=await idb('readonly',s=>s.get('mom'));if(d)M=new Map(d)}catch(e){}
+  try{draft=JSON.parse(pref('draft','null'))}catch(e){}
+  draft=draft||blank();render();
+}
+async function storeMom(){
+  try{await idb('readwrite',s=>s.put([...M],'mom'))}catch(e){return 'Could not save in this browser. Copy the minutes before closing.'}
+  if(window.claude||!$('bkurl').value)return 'Saved in this browser only.';
+  try{const res=await call({action:'mom',tab:{head:MH,rows:[...M.values()].map(x=>MH.map(k=>k==='actions'?JSON.stringify(x.actions):k==='deleted'?String(!!x.deleted):String(x[k]??'')))}});
+    res.tab.rows.forEach(row=>{const o=Object.fromEntries(res.tab.head.map((k,i)=>[k,row[i]]));o.deleted=o.deleted==='true';o.actions=JSON.parse(o.actions||'[]');o.updated=+o.updated;
+      if(!M.has(o.id)||M.get(o.id).updated<o.updated)M.set(o.id,o)});
+    await idb('readwrite',s=>s.put([...M],'mom'));return 'Saved here and in your Google Sheet.'}
+  catch(e){return 'Saved in this browser. Sheet not updated: '+(/Unknown action|tabs|undefined/i.test(e.message)?'deploy the new Code.gs as a new version.':e.message)}
+}
+const momText=x=>[`*MOM: ${x.title||x.type+' meeting'}*`,`Date: ${dt(day(x.date))} | ${x.type}`,x.attendees&&'Present: '+x.attendees,x.notes&&'\n'+x.notes,
+  x.actions.some(a=>a.task)&&'\n*Action points*\n'+x.actions.filter(a=>a.task).map((a,i)=>`${i+1}. ${a.task} - ${a.owner||'owner not set'}${a.due?' - by '+dt(day(a.due)):''}${a.done?' (done)':''}`).join('\n')].filter(Boolean).join('\n');
+function numbersText(){
+  if(!E.size||!B.size)return '';
+  const m=model(), L=leads(m), late=L.filter(x=>(x.lt==='Hot'||x.lt==='Warm')&&(x.fu==null||x.fu<m.last)).length;
+  return `Numbers as on ${dt(m.last)}:\n- Booked: Rs ${cr(m.done)} Cr of ${cr(m.target)} Cr (${pct(m.done,m.target)})\n- Needed per day: Rs ${cr(m.need)} Cr | current pace: Rs ${cr(m.run)} Cr\n- Starview tokens: ${starTokens(m).length}\n- Hot/Warm follow-ups late or undated: ${late}`;
+}
+function momView(){
+  const d=draft, live=[...M.values()].filter(x=>!x.deleted).sort((a,b)=>b.date.localeCompare(a.date)||b.updated-a.updated), today=todayISO();
+  const open=live.flatMap(x=>x.actions.map((a,i)=>({...a,i,x}))).filter(a=>a.task&&!a.done).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'));
+  const owners=[...new Set([...[...E.values()].map(x=>x.se),...open.map(a=>a.owner)])].filter(Boolean).sort();
+  const f=(k,v,extra='')=>`<input data-m="${k}" value="${esc(v)}" ${extra}>`;
+  return card('Minutes of meeting',`
+    <div class="row"><label>Date ${f('date',d.date,'type="date"')}</label>
+      <label>Team <select data-m="type">${['Sales','Marketing','Sales + Marketing','Channel Partners','Site','Management'].map(t=>`<option${t===d.type?' selected':''}>${t}</option>`).join('')}</select></label>
+      ${f('title',d.title,'placeholder="Meeting title" style="flex:1;min-width:200px"')}</div>
+    <div class="row" style="margin-top:8px">${f('attendees',d.attendees,'placeholder="Who attended" style="flex:1"')}</div>
+    <textarea data-m="notes" rows="7" maxlength="20000" placeholder="What was discussed and decided">${esc(d.notes)}</textarea>
+    <h2 style="margin-top:12px">Action points</h2><datalist id="owners">${owners.map(o=>`<option value="${esc(o)}">`).join('')}</datalist>
+    ${d.actions.map((a,i)=>`<div class="row act"><input data-a="${i}.task" value="${esc(a.task)}" placeholder="What needs to be done" style="flex:3;min-width:200px"><input data-a="${i}.owner" list="owners" value="${esc(a.owner)}" placeholder="Owner" style="flex:1;min-width:140px"><input data-a="${i}.due" type="date" value="${esc(a.due)}" aria-label="Due date"></div>`).join('')}
+    <div class="row" style="margin-top:10px"><button data-do="add">+ Action point</button><button data-do="numbers">Insert today's numbers</button><button data-do="save" class="primary">Save meeting</button><button data-do="copy">Copy for WhatsApp</button><button data-do="new">New meeting</button><span id="mmsg" class="mut" role="status"></span></div>`)+
+  card(`Open action points (${open.length})`,open.length?table(['Action','Owner','Due','Meeting','Status'],open.map(a=>[a.task,a.owner||'–',[a.due?`<span class="${a.due<today?'bad':a.due===today?'warn':''}">${dt(day(a.due))}${a.due<today?' overdue':''}</span>`:'–',a.due||'9999'],a.x.title||a.x.type,[`<button data-do="done" data-id="${a.x.id}" data-i="${a.i}">Mark done</button>`,0]])):'<span class="mut">Nothing open.</span>','Take this list first in every meeting.')+
+  card(`Past meetings (${live.length})`,live.length?table(['Date','Team','Title','Actions done','',''],live.map(x=>{const a=x.actions.filter(q=>q.task);return [[dt(day(x.date)),x.date],x.type,x.title||'–',`${a.filter(q=>q.done).length}/${a.length}`,[`<button data-do="open" data-id="${x.id}">Open</button>`,0],[`<button data-do="del" data-id="${x.id}">Delete</button>`,0]]})):'<span class="mut">No meetings saved yet.</span>');
+}
+async function momClick(btn){
+  const act=btn.dataset.do, id=btn.dataset.id, say_=t=>{const el=$('mmsg');if(el)el.textContent=t};
+  const redraw=msg=>{render();say_(msg||'')};
+  if(act==='add'){draft.actions.push({task:'',owner:'',due:'',done:false});keepDraft();return redraw()}
+  if(act==='numbers'){const t=numbersText();if(!t)return say_('Upload both files first.');draft.notes=t+(draft.notes?'\n\n'+draft.notes:'');keepDraft();return redraw()}
+  if(act==='new'){draft=blank();keepDraft();return redraw('Blank meeting ready.')}
+  if(act==='copy')return navigator.clipboard.writeText(momText(draft)).then(()=>say_('Copied. Paste into WhatsApp.'),()=>say_('Copy was blocked by the browser.'));
+  if(act==='open'){draft=structuredClone(M.get(id));keepDraft();redraw('Opened. Change it and save.');return scrollTo(0,0)}
+  if(act==='save'){if(!draft.title&&!draft.notes&&!draft.actions.some(a=>a.task))return say_('Write something before saving.');
+    M.set(draft.id,{...structuredClone(draft),updated:Date.now(),deleted:false})}
+  if(act==='done'){const x=M.get(id);x.actions[+btn.dataset.i].done=true;x.updated=Date.now();if(draft.id===id){draft.actions[+btn.dataset.i].done=true;keepDraft()}}
+  if(act==='del'){if(btn.textContent!=='Tap again'){btn.textContent='Tap again';return}const x=M.get(id);x.deleted=true;x.updated=Date.now()}
+  const msg=await storeMom();redraw(msg);
+}
+function momInput(t){
+  if(t.dataset.m)draft[t.dataset.m]=t.value;
+  else if(t.dataset.a){const [i,k]=t.dataset.a.split('.');draft.actions[i][k]=t.value}
+  else return;
+  keepDraft();
+}
 const VIEWS={
 "Today's Plan"(m){
   const plan=m.last+DAY, now=new Date(), today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()), stale=Math.round((today-plan)/DAY);
@@ -342,6 +406,7 @@ const VIEWS={
 'Action Hub'(m){
   return `<div class="row" style="margin-bottom:12px">${Object.keys(HUB).map(k=>`<button data-sec="${k}" aria-selected="${k===sec}">${k}</button>`).join('')}</div>`+HUB[sec](m);
 },
+Meetings(){return momView()},
 Today(m){
   const next=m.last+DAY, proj99=m.done+m.run*m.daysLeft, months=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
   const mon=Array(12).fill(0);m.b.forEach(x=>mon[(new Date(x.d).getUTCMonth()+9)%12]+=val(x));
@@ -511,20 +576,22 @@ function list(m){
     navigator.clipboard.writeText(t).then(()=>$('copied').textContent=L.length+' rows copied. Paste into Excel.',()=>$('copied').textContent='Copy was blocked by the browser.')};
 }
 function render(){
-  const has=E.size||B.size;$('app').hidden=!has;
-  if(!has){$('asof').textContent='FY 2026-27 · no data loaded';return}
+  const has=E.size||B.size;$('app').hidden=false;
+  if(!has){$('asof').textContent='FY 2026-27 · no data loaded';if(!draft)return;
+    $('tabs').innerHTML='<button role="tab" aria-selected="true">Meetings</button>';$('view').innerHTML=momView();$('view').oninput=ev=>momInput(ev.target);return}
   const m=model();
   $('asof').textContent=`Data up to ${dt(m.last)} · ${E.size.toLocaleString('en-IN')} walk-ins · ${m.b.length} bookings`+(!E.size?' · enquiry file missing':!B.size?' · booking file missing':'');
   $('tabs').innerHTML=Object.keys(VIEWS).map(k=>`<button role="tab" aria-selected="${k===tab}">${k}</button>`).join('');
   $('view').innerHTML=VIEWS[tab](m);
   if(tab==='Planner'){planOut(m);$('view').oninput=ev=>{const k=ev.target.dataset.k;if(!k)return;const a=k.split('.');(a[0]==='l'?plan.l[a[1]]:plan)[a[a.length-1]]=num(ev.target.value);planOut(m)}}
-  else $('view').oninput=null;
+  else $('view').oninput=tab==='Meetings'&&draft?ev=>momInput(ev.target):null;
   if(tab==="Today's Plan"&&$('px')){planList(m);$('px').onchange=()=>planList(m)}
   if(tab==='Call List'){list(m);$('fp').onchange=$('fe').onchange=()=>list(m)}
 }
 $('tabs').onclick=e=>{if(e.target.tagName==='BUTTON'){tab=e.target.textContent;render()}};
 $('view').onclick=e=>{const go=e.target.closest('[data-go]');if(go){const [t,s2]=go.dataset.go.split('|');tab=t;if(s2)sec=s2;render();return}
   if(e.target.dataset.sec){sec=e.target.dataset.sec;render();return}
+  if(e.target.dataset.do)return momClick(e.target);
   if(e.target.classList.contains('copy'))return copyTable(e.target);
   const th=e.target.closest('th');if(!th)return;const tb=th.closest('table').tBodies[0],i=th.cellIndex,dir=th.dataset.dir==='a'?-1:1;th.dataset.dir=dir>0?'a':'d';
   const v=r=>r.cells[i].dataset.v??r.cells[i].textContent;
@@ -535,7 +602,7 @@ $('drop').ondragover=e=>e.preventDefault();$('drop').ondrop=e=>{e.preventDefault
 $('basis').onchange=$('target').onchange=()=>{plan=null;render()};
 let arm=false;$('clear').onclick=async()=>{if(!arm){arm=true;$('clear').textContent='Tap again to clear';setTimeout(()=>{arm=false;$('clear').textContent='Clear stored data'},4000);return}
   E=new Map();B=new Map();plan=null;try{await idb('readwrite',s=>s.delete('d'))}catch(e){}$('msg').textContent='Stored data cleared.';render()};
-restore();
+restore().then(loadMom);
 </script>
 </body>
 </html>
