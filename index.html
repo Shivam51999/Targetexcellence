@@ -326,7 +326,7 @@ Team(m){
     const top=[...group(b,x=>x.p)].sort((a,c)=>c[1].length-a[1].length)[0];
     return [s,e.length,e.filter(x=>x.d>m.last-30*DAY).length,b.length,b.filter(x=>x.d>m.last-30*DAY).length,[cr(v),v],[e.length>=50?pct(b.length,e.length):'–',e.length>=50?b.length/e.length:-1],o.filter(x=>x.lt==='Hot').length,o.filter(x=>x.fu!=null&&x.fu<=m.last&&x.lt!=='Cold').length,top?top[0]:'–']}).sort((a,b)=>b[5][1]-a[5][1]);
   const cms=[...group(m.b,x=>x.cm||x.se)].map(([n,a])=>[n,a.length,a.filter(x=>!x.cm).length,[cr(sum(a,val)),sum(a,val)],a.filter(x=>x.d>m.last-30*DAY).length]).sort((a,b)=>b[1]-a[1]);
-  return card('Sales executives',table(['Executive','Walk-ins','Walk-ins 30d','Units','Units 30d','₹ Cr','Units ÷ walk-ins','Open Hot','Overdue Hot/Warm','Main project'],rows),'Conversion shows only for 50+ walk-ins. Lead mix differs by person and site, so compare people within the same project.')+
+  return indexCards(m)+card('Sales executives',table(['Executive','Walk-ins','Walk-ins 30d','Units','Units 30d','₹ Cr','Units ÷ walk-ins','Open Hot','Overdue Hot/Warm','Main project'],rows),'Conversion shows only for 50+ walk-ins. Lead mix differs by person and site, so compare people within the same project.')+
    card('Closing managers',table(['Closing manager','Units','Of which filled from Sales Executive','₹ Cr','Units 30d'],cms),'Where Closing Manager is blank in the booking sheet, the Sales Executive on that booking is counted.');
 },
 'Days & Time'(m){
@@ -364,6 +364,38 @@ function planList(m){
   $('plist').innerHTML=table(['Customer','Mobile','Project','Why','Lead','Status','Last remark'],L.map(x=>[x.name,x.mob,x.p,x.why,x.lt||'–',x.st,x.remark.slice(0,90)]));
   $('pcopy').onclick=()=>{const t=`*${se}: calls for ${dt(m.last+DAY)}*\n`+L.map((x,i)=>`${i+1}. ${x.name} | ${x.mob} | ${x.p} | ${x.why}`).join('\n');
     navigator.clipboard.writeText(t).then(()=>$('pmsg').textContent=L.length+' calls copied. Paste into WhatsApp.',()=>$('pmsg').textContent='Copy was blocked by the browser.')};
+}
+function playerIndex(m){ // last 90 days, launch-day bookings left out
+  const from=m.last-90*DAY, e90=m.e.filter(x=>x.d>from), b90=m.base.filter(x=>x.d>from), L=leads(m);
+  const rate=new Map([...group(e90,x=>x.p)].map(([p,a])=>[p,b90.filter(x=>x.p===p).length/a.length]));
+  const active=new Set(m.e.filter(x=>x.d>m.last-30*DAY).map(x=>x.se)), ranked=[], other=[];
+  [...new Set([...e90.map(x=>x.se),...b90.map(x=>x.se)])].filter(s=>s!=='UNASSIGNED').forEach(se=>{
+    const e=e90.filter(x=>x.se===se), b=b90.filter(x=>x.se===se), expected=sum(e,x=>rate.get(x.p)||0);
+    const live=L.filter(x=>x.se===se&&(x.lt==='Hot'||x.lt==='Warm')), ok=live.filter(x=>x.fu!=null&&x.fu>=m.last).length;
+    const r={se,walk:e.length,units:b.length,value:sum(b,val),u30:b.filter(x=>x.d>m.last-30*DAY).length,
+      close:expected?b.length/expected:0,disc:live.length?ok/live.length:1,
+      main:([...group([...e,...b],x=>x.p)].sort((a,c)=>c[1].length-a[1].length)[0]||['–'])[0]};
+    r.tokens=m.e.filter(x=>x.se===se&&TOKEN_PHASE.test(x.p)&&/token/i.test(x.st)).length;
+    const why=!active.has(se)?'No walk-ins in 30 days':TOKEN_PHASE.test(r.main)?'Starview team: judge on tokens':e.length<50?'Under 50 walk-ins in 90 days':expected<3?'Projects sell too little to compare':null;
+    why?other.push({...r,why}):ranked.push(r);
+  });
+  const rank=k=>{const v=ranked.map(r=>r[k]);ranked.forEach(r=>r['p_'+k]=v.length>1?(v.filter(x=>x<r[k]).length+(v.filter(x=>x===r[k]).length-1)/2)/(v.length-1):.5)};
+  ['value','close','u30','disc'].forEach(rank);
+  ranked.forEach(r=>r.score=Math.round(40*r.p_value+30*r.p_close+15*r.p_u30+15*r.p_disc));
+  ranked.sort((a,b)=>b.score-a.score);
+  const k=Math.round(ranked.length*.3);
+  ranked.forEach((r,i)=>{r.band=i<k?'Strong':i>=ranked.length-k?'Weak':'Average';
+    const gap=[['p_close','Coach on closing'],['p_disc','Clear missed follow-ups'],['p_value','Raise booking value'],['p_u30','Push this month\'s bookings']].sort((a,b)=>r[a[0]]-r[b[0]])[0];
+    r.action=r.band==='Strong'?(r.disc<.2?'Fix follow-up dates':'Give priority Hot leads'):gap[1]});
+  return {ranked,other};
+}
+function indexCards(m){
+  const {ranked,other}=playerIndex(m), cls={Strong:'good',Average:'',Weak:'bad'}, names=b=>ranked.filter(r=>r.band===b).map(r=>esc(r.se)).join(', ')||'–';
+  return card('Strong and weak players',`<p><b class="good">Strong:</b> ${names('Strong')}</p><p><b class="bad">Weak:</b> ${names('Weak')}</p>`+
+    table(['Rank','Executive','Score /100','Band','Main project','Walk-ins 90d','Units 90d','₹ Cr 90d','Closing vs project average','Follow-ups on time','Units 30d','Next step'],
+      ranked.map((r,i)=>[i+1,r.se,r.score,[`<span class="${cls[r.band]}">${r.band}</span>`,r.score],r.main,r.walk,r.units,[cr(r.value),r.value],[r.close.toFixed(2)+'×',r.close],[pct(r.disc,1),r.disc],r.u30,r.action])),
+    'Score: 40% booking value, 30% closing against the average of the same projects, 15% bookings in the last 30 days, 15% Hot and Warm follow-ups dated ahead. Last 90 days, launch day left out. Top 30% are Strong, bottom 30% Weak. Use it for coaching, not as an appraisal on its own.')+
+    card('Not ranked',table(['Executive','Why','Walk-ins 90d','Units 90d','₹ Cr 90d','Starview tokens'],other.sort((a,b)=>b.value-a.value||b.tokens-a.tokens).map(r=>[r.se,r.why,r.walk,r.units,[cr(r.value),r.value],r.tokens])),'Check these separately. A closer who takes few walk-ins can still be a high seller.');
 }
 function cpStats(m){
   const map=new Map(), get=n=>map.get(n.toLowerCase())||map.set(n.toLowerCase(),{n,w:0,last30:0,bk:0,v:0,lw:null}).get(n.toLowerCase());
