@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mangalam Sales War Room</title>
+<meta name="claude:search" content="A sales target dashboard: upload walk-in and booking Excel files and see the daily run-rate needed, a forecast, and performance by project, channel, team, weekday and hour. Includes a scenario planner and a prioritised follow-up list.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f6f6f3;--card:#fcfcfb;--ink:#12120f;--mut:#63625c;--line:#e3e2dc;--s1:#2a78d6;--soft:#dbe9fa;--good:#0a7d0a;--bad:#c62f2f;--warn:#9a6200}
+@media(prefers-color-scheme:dark){:root{--bg:#121211;--card:#1a1a19;--ink:#f3f2ee;--mut:#a8a79f;--line:#32322f;--s1:#3987e5;--soft:#1d334f;--good:#35b635;--bad:#f06a6a;--warn:#e0a63a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1180px;margin:auto;padding:14px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px;min-width:0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr))}
+.tiles{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}.tile b{display:block;font-size:24px}.tile span,.mut{color:var(--mut);font-size:12px}
+button,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+button{cursor:pointer}button[aria-selected=true]{background:var(--s1);border-color:var(--s1);color:#fff}input[type=number]{width:100%}
+.scroll{overflow:auto;max-height:440px}table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th{position:sticky;top:0;background:var(--card);color:var(--mut);cursor:pointer;font-weight:600}td:first-child,th:first-child{text-align:left}
+.good{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+.meter{height:12px;background:var(--soft);border-radius:6px;overflow:hidden}.meter i{display:block;height:100%;background:var(--s1)}
+ol{margin:0;padding-left:20px}li{margin-bottom:7px}svg{width:100%;height:auto;display:block}svg text{fill:var(--mut);font-size:11px}
+.drop{border:2px dashed var(--line);text-align:center;padding:26px}
+</style>
+</head>
+<body>
+<main>
+<div class="row" style="justify-content:space-between;margin-bottom:10px">
+  <div><h1>Mangalam Sales War Room</h1><div class="mut" id="asof">FY 2026-27 · no data loaded</div></div>
+  <div class="row">
+    <label>Value basis <select id="basis"><option value="Agreement Cost">Agreement value</option><option value="Package Total">Package total (with taxes)</option></select></label>
+    <label>Target ₹ Cr <input type="number" id="target" value="1200" style="width:90px"></label>
+  </div>
+</div>
+<div class="card drop" id="drop">
+  <b>Upload Enquiry List and Booked Unit List (.xlsx)</b>
+  <p class="mut">Select both together, or one at a time. Drag and drop works too. Data stays in this browser and is not sent anywhere.</p>
+  <input type="file" id="file" accept=".xlsx,.xls,.csv" multiple>
+  <button id="clear">Clear stored data</button>
+  <div id="msg" class="mut" role="status" style="margin-top:8px"></div>
+</div>
+<div id="app" hidden>
+  <div class="row" id="tabs" style="margin-bottom:12px"></div>
+  <div id="view"></div>
+</div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), DAY=864e5, FYS=Date.UTC(2026,3,1), FYE=Date.UTC(2027,2,31);
+const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+let E=new Map(), B=new Map(), tab='Today', plan=null;
+
+/* ---------- parsing ---------- */
+const clean=v=>String(v??'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim();
+const num=v=>{const n=+String(v??'').replace(/,/g,'');return isFinite(n)?n:0};
+function day(v){ // returns UTC midnight ms
+  if(v instanceof Date){const d=new Date(v.getTime()+432e5);return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()) - (d.getHours()<12?0:0)}
+  if(typeof v==='number'){return Math.round((Math.floor(v)-25569)*DAY)}
+  let m=String(v).match(/^(\d{4})-(\d\d)-(\d\d)/); if(m)return Date.UTC(+m[1],m[2]-1,+m[3]);
+  m=String(v).match(/^(\d\d?)[-\/](\d\d?)[-\/](\d{4})/); if(m)return Date.UTC(+m[3],m[2]-1,+m[1]);
+  return null;
+}
+const hour=v=>{if(typeof v==='number')return Math.floor((v%1)*24+1e-6);const m=String(v).match(/[ T](\d\d?):/);return m?+m[1]:null};
+const proj=v=>clean(v).toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()).replace('Myra','MYRA').replace('Aikyam','AIKYAM');
+const person=v=>clean(v).toUpperCase();
+function enquiry(r){
+  const id=num(r['Enquiry No.']), d=day(r['Enquiry Date']); if(!id||d==null)return null;
+  return {id,d,h:hour(r['Created On']),p:proj(r['Project']),name:person(r['Customer Name']),mob:clean(r['Mobile No.']),
+    src:srcName(r['Source']),sd:clean(r['Source Detail']),st:clean(r['Status']),lt:clean(r['Lead Type']),rt:clean(r['Customer Rating']),
+    score:num(r['Lead Score']),se:person(r['Sales Executive'])||'UNASSIGNED',fu:r['Follow Up Date']?day(r['Follow Up Date']):null,
+    booked:clean(r['Booked'])==='Yes',remark:clean(r['Remark']),budget:clean(r['Budget']),pref:clean(r['Preference'])};
+}
+const srcName=v=>{const s=clean(v);return /^referr?al/i.test(s)?'Referral Program':s||'Unknown'};
+function booking(r){
+  const d=day(r['Booking Date']); if(d==null||!clean(r['Unit No']))return null;
+  if(/cancel/i.test(clean(r['Status'])))return {key:[proj(r['Project']),clean(r['Wing']),clean(r['Unit No'])].join('|'),cancel:true,d};
+  return {key:[proj(r['Project']),clean(r['Wing']),clean(r['Unit No'])].join('|'),d,h:hour(r['Created On']),p:proj(r['Project']),name:person(r['Customer Name']),
+    from:clean(r['Booking From']),ref:clean(r['Token/Enq No.']),se:person(r['Sales Executive'])||'UNASSIGNED',cm:person(r['Closing Manager']),
+    av:num(r['Agreement Cost']),pt:num(r['Package Total']),src:srcName(r['Source']),sd:clean(r['Source Detail']),agg:clean(r['Agg. Status']),dis:clean(r['Disbursement Status'])};
+}
+async function load(files){
+  const out=[];
+  for(const f of files){
+    try{
+      const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
+      const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',raw:true});
+      if(!rows.length){out.push(f.name+': empty file');continue}
+      if('Enquiry No.' in rows[0]){
+        let n=0,u=0;rows.forEach(r=>{const x=enquiry(r);if(x){E.has(x.id)?u++:n++;E.set(x.id,x)}});
+        out.push(`${f.name}: ${n} new walk-ins, ${u} updated`);
+      }else if('Booking Date' in rows[0]){
+        const x=rows.map(booking).filter(Boolean);
+        const full=x.length && B.size && Math.min(...x.map(a=>a.d))<=FYS+45*DAY && x.length>=B.size*.8;
+        const before=B.size; if(full)B=new Map();
+        x.forEach(a=>a.cancel?B.delete(a.key):B.set(a.key,a));
+        out.push(`${f.name}: ${full?'full list replaced':'merged'}, bookings ${before} → ${B.size}`);
+      }else out.push(f.name+': columns not recognised. Use the same export format.');
+    }catch(err){out.push(f.name+': could not read ('+err.message+')')}
+  }
+  $('msg').textContent=out.join(' · ')+((await save())?'':' · Could not store in this browser; re-upload next time.');
+  plan=null;render();
+}
+
+/* ---------- storage ---------- */
+function idb(mode,fn){return new Promise((res,rej)=>{const o=indexedDB.open('mgl-warroom',1);o.onupgradeneeded=()=>o.result.createObjectStore('s');
+  o.onerror=()=>rej(o.error);o.onsuccess=()=>{const t=o.result.transaction('s',mode),q=fn(t.objectStore('s'));t.oncomplete=()=>res(q.result);t.onerror=()=>rej(t.error)}})}
+async function save(){try{await idb('readwrite',s=>s.put({E:[...E],B:[...B]},'d'));return true}catch(e){return false}}
+async function restore(){try{const d=await idb('readonly',s=>s.get('d'));if(d){E=new Map(d.E);B=new Map(d.B);render()}}catch(e){}}
+
+/* ---------- helpers ---------- */
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const cr=v=>(v/1e7).toFixed(Math.abs(v)>=1e9?0:Math.abs(v)>=1e8?1:2);
+const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'–';
+const dt=t=>t==null?'–':new Date(t).toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'});
+const val=b=>$('basis').value==='Package Total'?b.pt:b.av;
+const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
+const group=(a,f)=>a.reduce((m,x)=>{const k=f(x);(m.get(k)||m.set(k,[]).get(k)).push(x);return m},new Map());
+function table(head,rows){ // cell: value or [html, sortValue]
+  return `<div class="scroll"><table><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map(c=>Array.isArray(c)?`<td data-v="${c[1]}">${c[0]}</td>`:`<td data-v="${esc(c)}">${typeof c==='string'?esc(c):c}</td>`).join('')+'</tr>').join('')}</tbody></table></div>`;
+}
+const card=(t,body,note)=>`<section class="card"><h2>${t}</h2>${note?`<div class="mut" style="margin-bottom:8px">${note}</div>`:''}${body}</section>`;
+const tile=(l,v,s,c='')=>`<div class="tile"><span>${l}</span><b class="${c}">${v}</b><span>${s||''}</span></div>`;
+function bars(labels,values,fmt,line){
+  const W=560,H=180,max=Math.max(...values,line||0,1),n=values.length,w=W/n;
+  let s=`<svg viewBox="0 0 ${W} ${H+34}" role="img">`;
+  values.forEach((v,i)=>{const h=v/max*H*.9;s+=`<rect x="${i*w+1}" y="${H-h}" width="${Math.max(w-2,1)}" height="${h}" rx="3" fill="var(--s1)"><title>${labels[i]}: ${fmt(v)}</title></rect>`;
+    if(n<=16)s+=`<text x="${i*w+w/2}" y="${H-h-4}" text-anchor="middle">${fmt(v)}</text>`;
+    if(n<=16||i%Math.ceil(n/10)===0)s+=`<text x="${i*w+w/2}" y="${H+16}" text-anchor="middle">${labels[i]}</text>`});
+  if(line){const y=H-line/max*H*.9;s+=`<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="var(--bad)" stroke-dasharray="5 4"/><text x="${W}" y="${y-4}" text-anchor="end">needed ${fmt(line)}</text>`}
+  return s+'</svg>';
+}
+
+/* ---------- model ---------- */
+function model(){
+  const e=[...E.values()], all=[...B.values()], b=all.filter(x=>x.d>=FYS&&x.d<=FYE);
+  const last=Math.min(FYE,Math.max(FYS,...e.map(x=>x.d),...b.map(x=>x.d)));
+  const target=num($('target').value)*1e7, done=sum(b,val), left=Math.max(0,target-done);
+  const daysLeft=Math.round((FYE-last)/DAY), need=daysLeft?left/daysLeft:left, elapsed=Math.round((last-FYS)/DAY)+1;
+  // launch days = 30+ token bookings on one date; kept out of the everyday run-rate
+  const launch=new Set([...group(b.filter(x=>x.from==='Token'),x=>x.d)].filter(([,a])=>a.length>=30).map(([d])=>d));
+  const base=b.filter(x=>!launch.has(x.d));
+  const rate=w=>{const n=Math.min(w,elapsed);return sum(base.filter(x=>x.d>last-n*DAY),val)/n};
+  const r={30:rate(30),60:rate(60),90:rate(90)};
+  const run=r[30]*.5+r[60]*.3+r[90]*.2;
+  const ticket=base.length?sum(base.filter(x=>x.d>last-90*DAY),val)/Math.max(1,base.filter(x=>x.d>last-90*DAY).length):0;
+  const walk30=e.filter(x=>x.d>last-30*DAY).length/Math.min(30,elapsed);
+  // weekday weights from the last 90 days of non-launch bookings (smoothed)
+  const wd=Array(7).fill(0);base.filter(x=>x.d>last-91*DAY).forEach(x=>wd[new Date(x.d).getUTCDay()]+=val(x));
+  const tot=sum(wd,v=>v)||1, w=wd.map(v=>(v/tot+1/7)/2);
+  let wsum=0;for(let d=last+DAY;d<=FYE;d+=DAY)wsum+=w[new Date(d).getUTCDay()];
+  const dayTarget=t=>wsum?left*w[new Date(t).getUTCDay()]/wsum:left;
+  // link enquiry-route bookings back to the walk-in
+  const bookedMob=new Set(), lags=[];
+  b.forEach(x=>{if(x.from!=='Enquiry')return;const q=E.get(num(x.ref));if(q){bookedMob.add(q.mob);if(x.d>=q.d)lags.push((x.d-q.d)/DAY)}});
+  e.forEach(x=>{if(x.booked)bookedMob.add(x.mob)});
+  const names=new Set(all.map(x=>x.p+'|'+x.name));
+  return {e,b,base,launch,last,target,done,left,daysLeft,need,elapsed,r,run,ticket,walk30,w,dayTarget,lags,bookedMob,names};
+}
+const DEAD=/not interested|another project|cancel|ignore|wrong|invalid|mismatch|^booked$/i;
+function leads(m){
+  const src=new Map(), overall=m.e.filter(x=>x.booked).length/Math.max(1,m.e.length);
+  group(m.e,x=>x.p+'|'+x.src).forEach((a,k)=>src.set(k,(a.filter(x=>x.booked).length+overall*50)/(a.length+50)));
+  const seen=new Set();
+  return [...m.e].sort((a,b)=>b.d-a.d).filter(x=>{
+    if(seen.has(x.mob))return false;seen.add(x.mob);
+    return !x.booked&&!m.bookedMob.has(x.mob)&&!m.names.has(x.p+'|'+x.name)&&!DEAD.test(x.st)&&x.lt!=='Discard'&&x.lt!=='Cancelled';
+  }).map(x=>{
+    const age=(m.last-x.d)/DAY;
+    let s=(src.get(x.p+'|'+x.src)||overall)*100;
+    s*=({Hot:4,Warm:1,Cold:.35}[x.lt]||.8);
+    s*=age<=7?2:age<=15?1.3:age<=30?1:age<=60?.6:.3;
+    if(/token|finalization/i.test(x.st))s*=3;else if(/revisit|meeting/i.test(x.st))s*=1.8;else if(/budget/i.test(x.st))s*=.3;else if(/not responding|switched/i.test(x.st))s*=.3;
+    if(/excellent|good/i.test(x.rt))s*=1.4;
+    return {...x,age,pri:s};
+  }).sort((a,b)=>b.pri-a.pri);
+}
+
+/* ---------- views ---------- */
+const VIEWS={
+Today(m){
+  const next=m.last+DAY, proj99=m.done+m.run*m.daysLeft, months=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
+  const mon=Array(12).fill(0);m.b.forEach(x=>mon[(new Date(x.d).getUTCMonth()+9)%12]+=val(x));
+  const d30=Array.from({length:30},(_,i)=>m.last-(29-i)*DAY);
+  const L=leads(m), fresh=L.filter(x=>x.age<=7), hot=L.filter(x=>x.lt==='Hot'), tok=L.filter(x=>/token/i.test(x.st));
+  const od=L.filter(x=>x.fu!=null&&x.fu<next&&(x.lt==='Hot'||x.lt==='Warm'));
+  const cp=cpStats(m), dormant=cp.filter(c=>c.bk&&c.last30===0);
+  const tp=[...group(tok,x=>x.p)].sort((a,b)=>b[1].length-a[1].length).map(([p,a])=>`${esc(p)} ${a.length}`).join(', ');
+  const todo=[
+    tok.length?`<b>Convert the ${tok.length} open tokens</b> (${tp}). Fix a launch or booking date and call every token holder.`:'',
+    `<b>Call ${od.length} Hot/Warm leads whose follow-up date is due or past.</b> List is under Call List.`,
+    `<b>Close within 7 days.</b> ${pct(m.lags.filter(v=>v<=7).length,m.lags.length)} of linked bookings happened within 7 days of the walk-in. ${fresh.length} open leads are that fresh.`,
+    hot.length?`<b>Senior closer on ${hot.length} open Hot leads.</b>`:'',
+    dormant.length?`<b>Reactivate ${dormant.length} channel partners</b> who booked this year but sent no walk-in in 30 days.`:'',
+  ].filter(Boolean);
+  return `<div class="tiles">
+   ${tile('Booked this FY','₹'+cr(m.done)+' Cr',pct(m.done,m.target)+' of target · '+m.b.length+' units')}
+   ${tile('Gap to target','₹'+cr(m.left)+' Cr',m.daysLeft+' days after '+dt(m.last))}
+   ${tile('Needed per day','₹'+cr(m.need)+' Cr',m.ticket?'≈ '+(m.need/m.ticket).toFixed(1)+' units/day':'')}
+   ${tile('Current run-rate','₹'+cr(m.run)+' Cr/day',(m.run?(m.need/m.run).toFixed(1):'–')+'× increase needed · launches excluded','bad')}
+   ${tile('Forecast 31 Mar, no launches','₹'+cr(proj99)+' Cr',pct(proj99,m.target)+' of target',proj99>=m.target?'good':'bad')}
+  </div>
+  <div class="meter" style="margin-bottom:12px" title="${pct(m.done,m.target)} achieved"><i style="width:${Math.min(100,100*m.done/m.target)}%"></i></div>
+  ${card('Do this next','<ol>'+todo.map(t=>`<li>${t}</li>`).join('')+'</ol>')}
+  <div class="grid">
+   ${card('Daily bookings, last 30 days (₹ Cr)',bars(d30.map(dt),d30.map(d=>sum(m.b.filter(x=>x.d===d),val)),cr,m.need))}
+   ${card('Monthly bookings (₹ Cr)',bars(months,mon,v=>v?(v/1e7).toFixed(0):'0'),m.launch.size?'Includes launch-day bookings dated '+[...m.launch].map(dt).join(', ')+'.':'')}
+  </div>
+  ${card('Next 14 days: target by weekday',table(['Date','Day','Target ₹ Cr','Units'],Array.from({length:Math.min(14,m.daysLeft)},(_,i)=>{const d=next+i*DAY,t=m.dayTarget(d);return [[dt(d),d],DOW[new Date(d).getUTCDay()],[cr(t),t],m.ticket?(t/m.ticket).toFixed(0):'–']})),'The remaining gap, weighted towards the days that have historically booked more.')}`;
+},
+Planner(m){
+  const L=leads(m), tokens=L.filter(x=>/token/i.test(x.st));
+  if(!plan){
+    const tp=[...group(tokens,x=>x.p)].sort((a,b)=>b[1].length-a[1].length);
+    plan={walk:Math.round(m.walk30),conv:+(100*(m.run/Math.max(1,m.ticket))/Math.max(1,m.walk30)).toFixed(1),ticket:+(m.ticket/1e5).toFixed(0),
+      l:[0,1,2].map(i=>({name:tp[i]?tp[i][0]:'New launch '+(i+1),tokens:tp[i]?tp[i][1].length:0,conv:i?15:45,ticket:+(m.ticket/1e5).toFixed(0)}))};
+  }
+  const inp=(k,v)=>`<input type="number" step="any" min="0" data-k="${k}" value="${v}">`;
+  return card('What it takes to close the gap',`
+   <div class="tiles"><label>Walk-ins per day${inp('walk',plan.walk)}</label><label>Walk-in → booking %${inp('conv',plan.conv)}</label><label>Average unit value ₹ lakh${inp('ticket',plan.ticket)}</label></div>
+   <h2>Launch events before 31 March</h2>
+   <div class="scroll"><table><thead><tr><th>Launch / project</th><th>Tokens</th><th>Token → booking %</th><th>Unit value ₹ lakh</th></tr></thead><tbody>
+   ${plan.l.map((x,i)=>`<tr><td>${esc(x.name)}</td><td>${inp('l.'+i+'.tokens',x.tokens)}</td><td>${inp('l.'+i+'.conv',x.conv)}</td><td>${inp('l.'+i+'.ticket',x.ticket)}</td></tr>`).join('')}</tbody></table></div>
+   <div id="out" style="margin-top:12px"></div>`,
+   'Starting values: walk-ins from the last 30 days, and a conversion that reproduces the current run-rate (launch days excluded), tokens from enquiries still marked Token Generated. Token conversion % is an assumption for you to change, not a measured figure.');
+},
+Projects(m){
+  const L=leads(m), ps=[...new Set([...m.b.map(x=>x.p),...m.e.map(x=>x.p)])];
+  const cap=p=>sum(m.base.filter(x=>x.p===p&&x.d>m.last-60*DAY),val), tc=sum(ps,cap)||1;
+  return card('Project scorecard',table(['Project','Booked ₹ Cr','Units','Units 30d','Walk-ins 30d','Conv. 90d','Open Hot','Open tokens','Last booking','Share of gap ₹ Cr','Per day ₹ Cr','Signal'],ps.map(p=>{
+    const b=m.b.filter(x=>x.p===p), e=m.e.filter(x=>x.p===p), e90=e.filter(x=>x.d>m.last-90*DAY).length,
+      b90=m.base.filter(x=>x.p===p&&x.d>m.last-90*DAY).length, w30=e.filter(x=>x.d>m.last-30*DAY).length,
+      b30=b.filter(x=>x.d>m.last-30*DAY).length, tk=L.filter(x=>x.p===p&&/token/i.test(x.st)).length,
+      share=m.left*cap(p)/tc, lb=b.length?Math.max(...b.map(x=>x.d)):null, all=m.base.filter(x=>x.d>m.last-90*DAY).length/Math.max(1,m.e.filter(x=>x.d>m.last-90*DAY).length);
+    const c=e90?b90/e90:0;
+    const sig=tk>30?['Launch ready','good']:w30<15?['Needs walk-ins','warn']:e90<30?['Low data','']:c<all*.6?['Fix closing','bad']:c>all*1.3?['Add budget','good']:['Steady',''];
+    return [p,[cr(sum(b,val)),sum(b,val)],b.length,b30,w30,[e90>=30?pct(b90,e90):'low data',e90>=30?c:-1],L.filter(x=>x.p===p&&x.lt==='Hot').length,tk,[dt(lb),lb||0],[cr(share),share],[cr(share/Math.max(1,m.daysLeft)),share],[`<span class="${sig[1]}">${sig[0]}</span>`,sig[0]]];
+  }).sort((a,b)=>b[1][1]-a[1][1])),'Tap a column to sort. Share of gap is split by each project\'s last 60 days of non-launch bookings. Projects with no bookings yet, such as a new launch, get no share; plan them in the Planner. It does not check unsold inventory.');
+},
+Channels(m){
+  const srcs=[...new Set([...m.e.map(x=>x.src),...m.b.map(x=>x.src)])];
+  const rows=srcs.map(s=>{const e=m.e.filter(x=>x.src===s), b=m.b.filter(x=>x.src===s), v=sum(b,val), e30=e.filter(x=>x.d>m.last-30*DAY).length;
+    return [s,e.length,e30,b.length,[cr(v),v],[pct(b.length,e.length),e.length?b.length/e.length:0],[e.length?(v/e.length/1e5).toFixed(2):'–',e.length?v/e.length:0],[pct(v,m.done),v]]}).sort((a,b)=>b[4][1]-a[4][1]);
+  const ps=[...new Set(m.e.map(x=>x.p))], main=rows.slice(0,5).map(r=>r[0]);
+  const cp=cpStats(m);
+  return card('Source performance',table(['Source','Walk-ins','Walk-ins 30d','Bookings','₹ Cr','Bookings ÷ walk-ins','₹ lakh per walk-in','Share'],rows),'Bookings and walk-ins are matched by the Source column in each file.')+
+   card('Project × source: bookings per 100 walk-ins',table(['Project',...main],ps.map(p=>[p,...main.map(s=>{const n=m.e.filter(x=>x.p===p&&x.src===s).length,k=m.b.filter(x=>x.p===p&&x.src===s).length;return n<30?['<span class="mut">low data</span>',-1]:[(100*k/n).toFixed(1),k/n]})])),'Put spend where the number is high for that project.')+
+   card('Channel partners',table(['Partner','Walk-ins','Walk-ins 30d','Bookings','₹ Cr','Conv.','Last walk-in','Action'],cp.slice(0,150).map(c=>[c.n,c.w,c.last30,c.bk,[cr(c.v),c.v],[pct(c.bk,c.w),c.w?c.bk/c.w:0],[dt(c.lw),c.lw||0],
+     c.bk&&!c.last30?['<span class="bad">Reactivate</span>','1']:c.w>=20&&!c.bk?['<span class="warn">Train / review</span>','2']:c.bk>=3?['<span class="good">Incentivise</span>','0']:['','9']])));
+},
+Team(m){
+  const L=leads(m), ex=[...new Set([...m.e.map(x=>x.se),...m.b.map(x=>x.se)])];
+  const rows=ex.map(s=>{const e=m.e.filter(x=>x.se===s), b=m.b.filter(x=>x.se===s), v=sum(b,val), o=L.filter(x=>x.se===s);
+    const top=[...group(b,x=>x.p)].sort((a,c)=>c[1].length-a[1].length)[0];
+    return [s,e.length,e.filter(x=>x.d>m.last-30*DAY).length,b.length,b.filter(x=>x.d>m.last-30*DAY).length,[cr(v),v],[e.length>=50?pct(b.length,e.length):'–',e.length>=50?b.length/e.length:-1],o.filter(x=>x.lt==='Hot').length,o.filter(x=>x.fu!=null&&x.fu<=m.last&&x.lt!=='Cold').length,top?top[0]:'–']}).sort((a,b)=>b[5][1]-a[5][1]);
+  const cms=[...group(m.b,x=>x.cm||'NOT RECORDED')].map(([n,a])=>[n,a.length,[cr(sum(a,val)),sum(a,val)],a.filter(x=>x.d>m.last-30*DAY).length]).sort((a,b)=>b[1]-a[1]);
+  return card('Sales executives',table(['Executive','Walk-ins','Walk-ins 30d','Units','Units 30d','₹ Cr','Units ÷ walk-ins','Open Hot','Overdue Hot/Warm','Main project'],rows),'Conversion shows only for 50+ walk-ins. Lead mix differs by person and site, so compare people within the same project.')+
+   card('Closing managers',table(['Closing manager','Units','₹ Cr','Units 30d'],cms),'Blank Closing Manager fields show as Not recorded.');
+},
+'Days & Time'(m){
+  const we=Array(7).fill(0), wb=Array(7).fill(0);m.e.forEach(x=>we[new Date(x.d).getUTCDay()]++);m.base.forEach(x=>wb[new Date(x.d).getUTCDay()]++);
+  const nd=Array(7).fill(0);for(let d=FYS;d<=m.last;d+=DAY)nd[new Date(d).getUTCDay()]++;
+  const hrs=Array.from({length:13},(_,i)=>i+9), he=hrs.map(h=>m.e.filter(x=>x.h===h).length);
+  const lk=[[0,0,'Same day'],[1,1,'1 day'],[2,7,'2–7'],[8,15,'8–15'],[16,30,'16–30'],[31,60,'31–60'],[61,999,'60+']];
+  return `<div class="grid">
+   ${card('Average walk-ins per weekday',bars(DOW,we.map((v,i)=>nd[i]?v/nd[i]:0),v=>v.toFixed(0)))}
+   ${card('Average units booked per weekday',bars(DOW,wb.map((v,i)=>nd[i]?v/nd[i]:0),v=>v.toFixed(1)),'Launch days excluded.')}
+   ${card('Walk-in entries by hour',bars(hrs.map(h=>h+'h'),he,v=>String(v)),'This is the CRM entry time. If entries are typed in at day end, it is not the visit time.')}
+   ${card('Days from walk-in to booking',bars(lk.map(x=>x[2]),lk.map(([a,b])=>m.lags.filter(v=>v>=a&&v<=b).length),v=>String(v)),'Only bookings that link to an enquiry number.')}
+  </div>${card('Staffing rule','<ol><li>Put the strongest closers and all site heads on the highest-booking weekdays shown above; plan leave and training on the lowest.</li><li>Use the lower walk-in days for revisits of open Hot and token leads.</li><li>Have a closer on the floor through the peak entry hours once you confirm they match real visit times.</li></ol>')}`;
+},
+'Call List'(m){
+  const L=leads(m).slice(0,500), ps=[...new Set(L.map(x=>x.p))].sort(), ex=[...new Set(L.map(x=>x.se))].sort();
+  return card('Priority follow-ups',`<div class="row" style="margin-bottom:8px">
+    <select id="fp"><option value="">All projects</option>${ps.map(p=>`<option>${esc(p)}</option>`).join('')}</select>
+    <select id="fe"><option value="">All executives</option>${ex.map(p=>`<option>${esc(p)}</option>`).join('')}</select>
+    <button id="copy">Copy shown rows</button><span id="copied" class="mut"></span></div><div id="list"></div>`,
+   'Top 500 open leads, ranked by source conversion on that project, lead type, age, status and rating. The score is for ordering calls; it is not a probability.');
+}};
+function cpStats(m){
+  const map=new Map(), get=n=>map.get(n.toLowerCase())||map.set(n.toLowerCase(),{n,w:0,last30:0,bk:0,v:0,lw:null}).get(n.toLowerCase());
+  m.e.forEach(x=>{if(x.src!=='Channel Partners'||!x.sd||x.sd==='Other')return;const c=get(x.sd);c.w++;if(x.d>m.last-30*DAY)c.last30++;c.lw=Math.max(c.lw||0,x.d)});
+  m.b.forEach(x=>{if(x.src!=='Channel Partners'||!x.sd||x.sd==='Other')return;const c=get(x.sd);c.bk++;c.v+=val(x)});
+  return [...map.values()].sort((a,b)=>b.v-a.v||b.w-a.w);
+}
+function planOut(m){
+  const t=plan.ticket*1e5, steady=plan.walk*plan.conv/100*t*m.daysLeft, lv=sum(plan.l,x=>x.tokens*x.conv/100*x.ticket*1e5), total=m.done+steady+lv, short=m.target-total;
+  const perWalk=plan.conv/100*t*m.daysLeft, gapW=Math.max(0,m.left-lv);
+  $('out').innerHTML=`<div class="tiles">${tile('Everyday sales by 31 Mar','₹'+cr(steady)+' Cr')}${tile('Launch sales','₹'+cr(lv)+' Cr')}${tile('Projected FY total','₹'+cr(total)+' Cr',pct(total,m.target)+' of target',short<=0?'good':'bad')}${tile(short>0?'Still short':'Surplus','₹'+cr(Math.abs(short))+' Cr','',short>0?'bad':'good')}</div>
+   ${perWalk?`<p>To close the whole gap after launches you need <b>${Math.ceil(gapW/perWalk)} walk-ins/day</b> at ${plan.conv}% conversion, or <b>${(plan.walk?100*gapW/(plan.walk*t*m.daysLeft):0).toFixed(1)}% conversion</b> at ${plan.walk} walk-ins/day.</p>`:''}
+   ${short>0?`<p>Or add launches: about <b>${Math.ceil(short/(t*.45))} more tokens</b> at 45% conversion and ₹${plan.ticket} lakh.</p>`:''}`;
+}
+function list(m){
+  const p=$('fp').value,e=$('fe').value, L=leads(m).slice(0,500).filter(x=>(!p||x.p===p)&&(!e||x.se===e));
+  $('list').innerHTML=table(['Customer','Mobile','Project','Executive','Lead','Status','Walk-in','Follow-up','Score','Last remark'],L.map(x=>[x.name,x.mob,x.p,x.se,x.lt||'–',x.st,[dt(x.d),x.d],[dt(x.fu),x.fu||0],[x.pri.toFixed(1),x.pri],x.remark.slice(0,90)]));
+  $('copy').onclick=()=>{const t=[['Customer','Mobile','Project','Executive','Lead','Status','Remark'],...L.map(x=>[x.name,x.mob,x.p,x.se,x.lt,x.st,x.remark])].map(r=>r.join('\t')).join('\n');
+    navigator.clipboard.writeText(t).then(()=>$('copied').textContent=L.length+' rows copied. Paste into Excel.',()=>$('copied').textContent='Copy was blocked by the browser.')};
+}
+function render(){
+  const has=E.size||B.size;$('app').hidden=!has;
+  if(!has){$('asof').textContent='FY 2026-27 · no data loaded';return}
+  const m=model();
+  $('asof').textContent=`Data up to ${dt(m.last)} · ${E.size.toLocaleString('en-IN')} walk-ins · ${m.b.length} bookings`+(!E.size?' · enquiry file missing':!B.size?' · booking file missing':'');
+  $('tabs').innerHTML=Object.keys(VIEWS).map(k=>`<button role="tab" aria-selected="${k===tab}">${k}</button>`).join('');
+  $('view').innerHTML=VIEWS[tab](m);
+  if(tab==='Planner'){planOut(m);$('view').oninput=ev=>{const k=ev.target.dataset.k;if(!k)return;const a=k.split('.');(a[0]==='l'?plan.l[a[1]]:plan)[a[a.length-1]]=num(ev.target.value);planOut(m)}}
+  else $('view').oninput=null;
+  if(tab==='Call List'){list(m);$('fp').onchange=$('fe').onchange=()=>list(m)}
+}
+$('tabs').onclick=e=>{if(e.target.tagName==='BUTTON'){tab=e.target.textContent;render()}};
+$('view').onclick=e=>{const th=e.target.closest('th');if(!th)return;const tb=th.closest('table').tBodies[0],i=th.cellIndex,dir=th.dataset.dir==='a'?-1:1;th.dataset.dir=dir>0?'a':'d';
+  const v=r=>r.cells[i].dataset.v??r.cells[i].textContent;
+  [...tb.rows].sort((a,b)=>{const x=v(a),y=v(b);return dir*(isNaN(x)||isNaN(y)?String(x).localeCompare(y):y-x)}).forEach(r=>tb.appendChild(r))};
+$('file').onchange=e=>{load([...e.target.files]).then(()=>e.target.value='')};
+$('drop').ondragover=e=>e.preventDefault();$('drop').ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files])};
+$('basis').onchange=$('target').onchange=()=>{plan=null;render()};
+let arm=false;$('clear').onclick=async()=>{if(!arm){arm=true;$('clear').textContent='Tap again to clear';setTimeout(()=>{arm=false;$('clear').textContent='Clear stored data'},4000);return}
+  E=new Map();B=new Map();plan=null;try{await idb('readwrite',s=>s.delete('d'))}catch(e){}$('msg').textContent='Stored data cleared.';render()};
+restore();
+</script>
+</body>
+</html>
