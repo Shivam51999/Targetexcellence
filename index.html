@@ -5,24 +5,33 @@
 <title>Mangalam Sales War Room</title>
 <meta name="claude:search" content="A sales target dashboard: upload walk-in and booking Excel files and see the daily run-rate needed, a forecast, and performance by project, channel, team, weekday and hour. Includes a scenario planner and a prioritised follow-up list.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#f6f6f3;--card:#fcfcfb;--ink:#12120f;--mut:#63625c;--line:#e3e2dc;--s1:#2a78d6;--soft:#dbe9fa;--good:#0a7d0a;--bad:#c62f2f;--warn:#9a6200}
-@media(prefers-color-scheme:dark){:root{--bg:#121211;--card:#1a1a19;--ink:#f3f2ee;--mut:#a8a79f;--line:#32322f;--s1:#3987e5;--soft:#1d334f;--good:#35b635;--bad:#f06a6a;--warn:#e0a63a}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
-main{max-width:1180px;margin:auto;padding:14px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 8px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px;min-width:0}
+:root{color-scheme:dark;--bg:#05070f;--card:#0b1020;--ink:#eaf6ff;--mut:#8fa6c4;--line:#1c2b4a;--s1:#22d3ee;--soft:#10203a;--good:#39ff88;--bad:#ff4d6d;--warn:#ffc53d;--mag:#d26bff}
+*{box-sizing:border-box}body{margin:0;background-color:var(--bg);background-image:linear-gradient(rgba(34,211,238,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(34,211,238,.06) 1px,transparent 1px);background-size:34px 34px;color:var(--ink);font:500 16px/1.4 Rajdhani,system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:14px}
+h1{font:800 24px Orbitron,system-ui,sans-serif;margin:0;letter-spacing:2px;text-transform:uppercase;color:var(--s1);text-shadow:0 0 8px var(--s1),0 0 22px rgba(210,107,255,.8)}
+h2{font:600 14px Orbitron,system-ui,sans-serif;margin:0 0 10px;letter-spacing:1px;text-transform:uppercase;color:var(--s1);text-shadow:0 0 8px rgba(34,211,238,.6)}
+.card{position:relative;background:linear-gradient(160deg,#0d1428,#090d1b);border:1px solid var(--line);border-radius:4px;padding:16px;margin-bottom:14px;min-width:0;box-shadow:0 0 18px rgba(34,211,238,.08),inset 0 0 30px rgba(34,211,238,.03)}
+.card::before{content:"";position:absolute;top:-1px;left:-1px;width:70px;height:2px;background:var(--s1);box-shadow:0 0 10px var(--s1)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr))}
-.tiles{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:12px}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}.tile b{display:block;font-size:24px}.tile span,.mut{color:var(--mut);font-size:12px}
-button,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
-button{cursor:pointer}button[aria-selected=true]{background:var(--s1);border-color:var(--s1);color:#fff}input[type=number]{width:100%}
-.scroll{overflow:auto;max-height:440px}table{border-collapse:collapse;width:100%;font-size:13px}
-th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-th{position:sticky;top:0;background:var(--card);color:var(--mut);cursor:pointer;font-weight:600}td:first-child,th:first-child{text-align:left}
-.good{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}
-.meter{height:12px;background:var(--soft);border-radius:6px;overflow:hidden}.meter i{display:block;height:100%;background:var(--s1)}
-ol{margin:0;padding-left:20px}li{margin-bottom:7px}svg{width:100%;height:auto;display:block}svg text{fill:var(--mut);font-size:11px}
-.drop{border:2px dashed var(--line);text-align:center;padding:26px}
+.tiles{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));margin-bottom:14px}
+.tile{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--mag);border-radius:4px;padding:12px;box-shadow:-4px 0 14px -6px var(--mag)}
+.tile b{display:block;font:800 23px Orbitron,system-ui,sans-serif;margin:4px 0}.tile span,.mut{color:var(--mut);font-size:13px}
+.board{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:14px}
+.sig{--c:var(--good);text-align:left;display:flex;flex-direction:column;gap:3px;padding:12px;border:1px solid var(--c);box-shadow:0 0 14px -3px var(--c),inset 0 0 22px -12px var(--c);background:var(--card)}
+.sig.a{--c:var(--warn)}.sig.r{--c:var(--bad)}.sig span{color:var(--c);font:700 11px Orbitron,sans-serif;text-shadow:0 0 8px var(--c)}
+.sig em{font-style:normal;color:var(--mut)}.sig b{font:800 24px Orbitron,system-ui,sans-serif;color:var(--c);text-shadow:0 0 12px var(--c)}.sig small{color:var(--mut)}
+button,select,input{font:600 15px Rajdhani,system-ui,sans-serif;color:var(--ink);background:#0a1122;border:1px solid #2a4370;border-radius:4px;padding:7px 12px}
+button{cursor:pointer}button:hover{border-color:var(--s1);box-shadow:0 0 12px rgba(34,211,238,.5)}:focus-visible{outline:2px solid var(--mag)}
+button[aria-selected=true]{background:var(--s1);border-color:var(--s1);color:#031018;box-shadow:0 0 18px var(--s1)}input[type=number]{width:100%}
+.scroll{overflow:auto;max-height:440px}table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:6px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th{position:sticky;top:0;background:#0e1730;color:var(--s1);cursor:pointer;font-weight:700}td:first-child,th:first-child{text-align:left}tbody tr:hover{background:#12203d}
+.good{color:var(--good);text-shadow:0 0 8px rgba(57,255,136,.5)}.bad{color:var(--bad);text-shadow:0 0 8px rgba(255,77,109,.5)}.warn{color:var(--warn);text-shadow:0 0 8px rgba(255,197,61,.4)}
+.meter{height:14px;background:var(--soft);border:1px solid var(--line);border-radius:2px;overflow:hidden}.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--mag),var(--s1));box-shadow:0 0 16px var(--s1)}
+ol{margin:0;padding-left:20px}li{margin-bottom:7px}svg{width:100%;height:auto;display:block}svg text{fill:var(--mut);font-size:11px}svg rect{filter:drop-shadow(0 0 4px rgba(34,211,238,.7))}
+.drop{border:1px dashed #2a4370;text-align:center;padding:20px}summary{cursor:pointer}@media(max-width:520px){h1{font-size:18px;letter-spacing:1px;overflow-wrap:anywhere}input[type=file]{max-width:100%}.board{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.tile b,.sig b{font-size:19px;overflow-wrap:anywhere}}
 </style>
 </head>
 <body>
@@ -43,7 +52,7 @@ ol{margin:0;padding-left:20px}li{margin-bottom:7px}svg{width:100%;height:auto;di
 </div>
 <details class="card" id="bk"><summary><b>Google Sheet backup</b> <span class="mut" id="bkstate" role="status"></span></summary>
   <div class="row" style="margin-top:8px">
-    <input id="bkurl" type="url" value="https://script.google.com/macros/s/AKfycbxXZ03_rtAGzt8Owh1MSch8IhCZG86FddJ4JcCDuOIXxIc5GOn8-pkcbrA0VzymNuzn/exec" placeholder="Web app URL ending in /exec" style="flex:1;min-width:220px">
+    <input id="bkurl" type="password" autocomplete="off" value="https://script.google.com/macros/s/AKfycbxXZ03_rtAGzt8Owh1MSch8IhCZG86FddJ4JcCDuOIXxIc5GOn8-pkcbrA0VzymNuzn/exec" placeholder="Web app URL ending in /exec" style="flex:1;min-width:220px">
     <button id="bksave">Back up now</button><button id="bkload">Restore from Sheet</button>
   </div>
   <div class="mut" style="margin-top:6px">After setup, every upload is backed up automatically. The URL is remembered in this browser. Keep it private: anyone who has it can read the backup.</div>
@@ -78,7 +87,7 @@ function enquiry(r){
   return {id,d,h:hour(r['Created On']),p:proj(r['Project']),name:person(r['Customer Name']),mob:clean(r['Mobile No.']),
     src:srcName(r['Source']),sd:clean(r['Source Detail']),st:clean(r['Status']),lt:clean(r['Lead Type']),rt:clean(r['Customer Rating']),
     score:num(r['Lead Score']),se:person(r['Sales Executive'])||'UNASSIGNED',fu:r['Follow Up Date']?day(r['Follow Up Date']):null,
-    booked:clean(r['Booked'])==='Yes',remark:clean(r['Remark']),budget:clean(r['Budget']),pref:clean(r['Preference'])};
+    booked:clean(r['Booked'])==='Yes',remark:clean(r['Remark']),budget:clean(r['Budget']),pref:clean(r['Preference']),area:clean(r['Current Living Place'])};
 }
 const srcName=v=>{const s=clean(v);return /^referr?al/i.test(s)?'Referral Program':s||'Unknown'};
 function booking(r){
@@ -119,7 +128,7 @@ async function save(){try{await idb('readwrite',s=>s.put({E:[...E],B:[...B]},'d'
 async function restore(){try{const d=await idb('readonly',s=>s.get('d'));if(d){E=new Map(d.E);B=new Map(d.B);render()}}catch(e){}}
 
 /* ---------- Google Sheet backup ---------- */
-const EH=['id','d','h','p','name','mob','src','sd','st','lt','rt','score','se','fu','booked','remark','budget','pref'];
+const EH=['id','d','h','p','name','mob','src','sd','st','lt','rt','score','se','fu','booked','remark','budget','pref','area'];
 const BH=['key','d','h','p','name','from','ref','se','cm','av','pt','src','sd','agg','dis'];
 const DATES=['d','fu'], NUMS=['id','h','score','av','pt'];
 const pack=(map,head)=>({head,rows:[...map.values()].map(o=>head.map(k=>o[k]==null?'':DATES.includes(k)?new Date(o[k]).toISOString().slice(0,10):o[k]))});
@@ -225,6 +234,87 @@ function leads(m){
 }
 
 /* ---------- views ---------- */
+/* ---------- decision board and action hub ---------- */
+let sec='Starview';
+const pref=(k,d)=>{try{return localStorage.getItem('mgl-'+k)||d}catch(e){return d}};
+const setPref=(k,v)=>{try{localStorage.setItem('mgl-'+k,v)}catch(e){}};
+const starTokens=m=>leads(m).filter(x=>TOKEN_PHASE.test(x.p)&&/token/i.test(x.st));
+const liveLead=x=>!DEAD.test(x.st)&&x.lt!=='Discard'&&x.lt!=='Cancelled';
+function board(m){
+  const L=leads(m), week=L.filter(x=>x.age<=7), cp=cpStats(m), quiet=cp.filter(c=>c.bk&&!c.last30).length;
+  const hw=L.filter(x=>x.lt==='Hot'||x.lt==='Warm'), late=hw.filter(x=>x.fu==null||x.fu<m.last).length, lateShare=hw.length?late/hw.length:0;
+  const tok=starTokens(m).length, goal=+pref('goal',600), pace=m.need?m.run/m.need:1;
+  const w7=m.e.filter(x=>x.d>m.last-7*DAY).length/7, wp=m.e.filter(x=>x.d>m.last-14*DAY&&x.d<=m.last-7*DAY).length/7, trend=wp?w7/wp-1:0;
+  const lvl=(v,g,a)=>v>=g?'g':v>=a?'a':'r', label={g:'● ON TRACK',a:'▲ WATCH',r:'■ ACT NOW'};
+  const sig=(s,title,big,note,go)=>`<button class="sig ${s}" data-go="${go}"><span>${label[s]}</span><em>${title}</em><b>${big}</b><small>${note}</small></button>`;
+  return `<div class="board">
+   ${sig(lvl(pace,.9,.6),'Sales pace',Math.round(pace*100)+'%','₹'+cr(m.run)+' of ₹'+cr(m.need)+' Cr a day','Planner|')}
+   ${sig(lvl(trend,0,-.15),'Walk-ins, last 7 days',w7.toFixed(0)+'/day',(trend>=0?'+':'')+Math.round(trend*100)+'% on the week before','Days & Time|')}
+   ${sig(lvl(1-lateShare,.8,.5),'Hot/Warm follow-up',Math.round(lateShare*100)+'% late',late+' leads late or undated',"Call List|")}
+   ${sig(lvl(tok/goal,.9,.5),'Starview tokens',tok+' / '+goal,Math.max(0,goal-tok)+' to go','Action Hub|Starview')}
+   ${sig(week.length?'a':'g','First-week leads',week.length,'close or lose these','Action Hub|First 7 days')}
+   ${sig(quiet>10?'r':quiet?'a':'g','Quiet partners',quiet,'booked before, silent 30 days','Action Hub|Partners')}
+  </div>`;
+}
+const list_=(title,head,rows,note)=>card(title,`<div class="row" style="margin-bottom:8px"><button class="copy">Copy this list</button><span class="mut" role="status"></span></div>`+table(head,rows),note);
+const HUB={
+Starview(m){
+  const t=starTokens(m), goal=+pref('goal',600), by=pref('date','2027-01-31'), days=Math.max(1,Math.round((day(by)-m.last)/DAY)), need=Math.max(0,goal-t.length)/days;
+  const last14=t.filter(x=>x.d>m.last-14*DAY).length/14;
+  const team=[...group(m.e.filter(x=>TOKEN_PHASE.test(x.p)),x=>x.se)].map(([se,a])=>{const k=a.filter(x=>/token/i.test(x.st)).length;return [se,a.length,k,[pct(k,a.length),k/a.length]]}).filter(r=>r[1]>=10).sort((a,b)=>b[2]-a[2]);
+  const cps=[...group(m.e.filter(x=>TOKEN_PHASE.test(x.p)&&x.src==='Channel Partners'&&x.sd&&x.sd!=='Other'),x=>x.sd)].map(([n,a])=>[n,a.length,a.filter(x=>/token/i.test(x.st)).length]).sort((a,b)=>b[2]-a[2]||b[1]-a[1]).slice(0,25);
+  return card('Token drive',`<div class="row"><label>Token goal <input type="number" data-pref="goal" value="${goal}" style="width:100px"></label><label>Reach it by <input type="date" data-pref="date" value="${by}"></label></div>
+    <div class="tiles" style="margin-top:10px">${tile('Tokens now',t.length)}${tile('Needed per day',need.toFixed(1),days+' days left')}${tile('Recent pace per day',last14.toFixed(1),'walk-ins of last 14 days now holding a token',last14>=need?'good':'bad')}</div>`,'The goal and date are suggestions. Change them to your own.')+
+   list_('Executives on Starview',['Executive','Walk-ins','Tokens','Token rate'],team)+list_('Partners on Starview',['Partner','Walk-ins','Tokens'],cps);
+},
+'First 7 days'(m){
+  const L=leads(m).filter(x=>x.age<=7), step=x=>x.age<=1?['Call today, fix second visit',1]:x.age<=4?['Bring family back',2]:['Senior closer to call',3];
+  return list_('First-week ladder',['Customer','Mobile','Project','Executive','Day','Next step','Lead','Last remark'],
+    [...L].sort((a,b)=>b.age-a.age||b.pri-a.pri).slice(0,200).map(x=>{const s=step(x);return [x.name,x.mob,x.p,x.se,x.age,s,x.lt||'–',x.remark.slice(0,70)]}),
+    'Day 0–1: call. Day 2–4: bring the family back. Day 5–7: escalate. Oldest first, up to 200.');
+},
+'Win-back'(m){
+  const L=leads(m).filter(x=>x.age>30&&x.age<=120&&/follow|call back|revisit|re-engaged|meeting/i.test(x.st));
+  return list_('Old walk-ins worth a fresh reason to visit',['Customer','Mobile','Project','Executive','Status','Days since visit','Budget','Last remark'],
+    L.slice(0,150).map(x=>[x.name,x.mob,x.p,x.se,x.st,x.age,x.budget,x.remark.slice(0,70)]),L.length+' leads are 31 to 120 days old and still open. Top 150 shown.');
+},
+Referrals(m){
+  const rows=[...m.b].sort((a,b)=>b.d-a.d).map(x=>{const q=x.from==='Enquiry'?E.get(num(x.ref)):null;return [x.name,q?q.mob:'',x.p,x.se,[dt(x.d),x.d]]});
+  const by=[...group(m.b.filter(x=>x.src==='Referral Program'),x=>x.se)].map(([s,a])=>[s,a.length,[cr(sum(a,val)),sum(a,val)]]).sort((a,b)=>b[1]-a[1]);
+  return list_('Buyers to ask for a referral',['Buyer','Mobile','Project','Executive','Booked on'],rows,'Latest buyers first. Mobile shows only where the booking links to an enquiry number.')+list_('Referral bookings by executive',['Executive','Units','₹ Cr'],by);
+},
+Partners(m){
+  const cp=cpStats(m).filter(c=>c.bk).slice(0,20);
+  const rows=cp.map(c=>{const e=m.e.filter(x=>x.src==='Channel Partners'&&x.sd.toLowerCase()===c.n.toLowerCase()), w7=e.filter(x=>x.d>m.last-7*DAY).length,
+    goal=Math.max(1,Math.ceil(e.filter(x=>x.d>m.last-90*DAY).length/13*1.25));
+    return [c.n,c.bk,[cr(c.v),c.v],goal,w7,[w7>=goal?'<span class="good">● On target</span>':w7?'<span class="warn">▲ Below</span>':'<span class="bad">■ Silent</span>',w7/goal]]});
+  const quiet=cpStats(m).filter(c=>c.bk&&!c.last30).map(c=>[c.n,c.bk,[cr(c.v),c.v],[dt(c.lw),c.lw||0]]);
+  return list_('Top 20 partners: weekly walk-in target',['Partner','Bookings','₹ Cr','Target walk-ins/week','Last 7 days','Status'],rows,'Target is 25% above each partner\'s own average of the last 90 days, at least 1.')+list_('Win back: booked before, silent 30 days',['Partner','Bookings','₹ Cr','Last walk-in'],quiet);
+},
+'Areas & Demand'(m){
+  const has=m.e.some(x=>x.area), areas=[...group(m.e.filter(x=>x.area),x=>x.area)].sort((a,b)=>b[1].length-a[1].length).slice(0,15).map(([a,l])=>{const k=l.filter(x=>x.booked||m.bookedMob.has(x.mob)).length;
+    return [a,l.length,[pct(l.length,m.e.length),l.length],k,[pct(k,l.length),k/l.length]]});
+  const mix=f=>[...group(m.e.filter(f),f)].sort((a,b)=>b[1].length-a[1].length).slice(0,8);
+  const pf=mix(x=>x.pref), bg=mix(x=>x.budget);
+  return (has?list_('Where buyers live',['Area','Walk-ins','Share','Linked bookings','Conversion'],areas,'Advertise where walk-ins are high; fix the pitch where conversion is low.'):card('Where buyers live','Upload the Enquiry List once more to fill this.'))+
+   `<div class="grid">${card('Flat type asked for',table(['Type','Walk-ins'],pf.map(([k,a])=>[k,a.length])))}${card('Budget stated',table(['Budget','Walk-ins'],bg.map(([k,a])=>[k,a.length])))}</div>`;
+},
+'Lost Sales'(m){
+  const R=[['Budget',/budget/i,'Lead with monthly EMI and a smaller unit option'],['Bought elsewhere',/another project/i,'Comparison sheet, faster second visit'],['Location',/mismatch/i,'Tighten ad and partner area targeting'],['Wants ready flat',/nearing/i,'Show construction progress and dates'],['Not interested',/not interested/i,'Senior call to learn the real reason']];
+  const ps=[...group(m.e,x=>x.p)].filter(([,a])=>a.length>=100).sort((a,b)=>b[1].length-a[1].length);
+  return list_('Why sales are lost, % of each project\'s walk-ins',['Project',...R.map(r=>r[0])],ps.map(([p,a])=>[p,...R.map(r=>{const v=a.filter(x=>r[1].test(x.st)).length/a.length;return [`<span class="${v>=.15?'bad':v>=.08?'warn':''}">${(100*v).toFixed(0)}%</span>`,v]})]),'Red is 15% or more, amber 8% or more.')+
+   card('What to do',table(['Reason','Walk-ins lost','Response'],R.map(r=>[r[0],m.e.filter(x=>r[1].test(x.st)).length,r[2]])));
+},
+Weekend(m){
+  let d=m.last+DAY;while(new Date(d).getUTCDay()!==6)d+=DAY;
+  const L=leads(m).filter(x=>(x.lt==='Hot'||x.lt==='Warm')&&x.age>1&&x.age<=45);
+  return card('Next weekend',`<div class="tiles">${[d,d+DAY].filter(x=>x<=FYE).map(x=>tile(DOW[new Date(x).getUTCDay()]+' '+dt(x),'₹'+cr(m.dayTarget(x))+' Cr','≈ '+Math.round(m.dayTarget(x)/m.ticket)+' units')).join('')}${tile('Buyers to invite',L.length,'Hot and Warm, visited 2 to 45 days ago')}</div>`)+
+   list_('Invite list',['Customer','Mobile','Project','Executive','Lead','Status','Days since visit'],L.slice(0,200).map(x=>[x.name,x.mob,x.p,x.se,x.lt,x.st,x.age]),'Top 200 by priority.');
+}};
+function copyTable(btn){
+  const t=btn.closest('.card').querySelector('table'), txt=[...t.rows].map(r=>[...r.cells].map(c=>c.textContent).join('\t')).join('\n'), out=btn.nextElementSibling;
+  navigator.clipboard.writeText(txt).then(()=>out.textContent=(t.rows.length-1)+' rows copied. Paste into Excel or WhatsApp.',()=>out.textContent='Copy was blocked by the browser.');
+}
 const VIEWS={
 "Today's Plan"(m){
   const plan=m.last+DAY, now=new Date(), today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()), stale=Math.round((today-plan)/DAY);
@@ -241,13 +331,16 @@ const VIEWS={
     return [p,[cr(tToday*s),tToday*s],(tToday*s/(sum(m.b.filter(x=>x.p===p),val)/m.b.filter(x=>x.p===p).length)).toFixed(1),[cr(tLast*s),tLast*s],[cr(sum(a,val)),sum(a,val)],a.length]}).sort((a,b)=>b[1][1]-a[1][1]);
   const cp=cpStats(m), quiet=cp.filter(c=>c.bk&&!c.last30), rest=cp.filter(c=>c.bk&&c.last30).sort((a,b)=>b.v-a.v);
   const calls=[...quiet,...rest].slice(0,10);
-  return (stale>0?card('Data is old',`<span class="bad">Latest data is ${dt(m.last)}. Upload a fresh export before using this plan.</span>`):'')+
+  return board(m)+(stale>0?card('Data is old',`<span class="bad">Latest data is ${dt(m.last)}. Upload a fresh export before using this plan.</span>`):'')+
   `<div class="tiles">${tile('Plan for',dt(plan),DOW[new Date(plan).getUTCDay()])}${tile("Day's target",'₹'+cr(tToday)+' Cr',m.ticket?'≈ '+Math.round(tToday/m.ticket)+' units':'')}${tile(dt(m.last)+' actual','₹'+cr(lastSales)+' Cr','target was ₹'+cr(tLast)+' Cr',lastSales>=tLast?'good':'bad')}</div>`+
   card('1. Calls for each executive',`<div class="row" style="margin-bottom:8px"><select id="px">${rows.map(r=>`<option>${esc(r[0])}</option>`).join('')}</select><button id="pcopy">Copy for WhatsApp</button><span id="pmsg" class="mut" role="status"></span></div><div id="plist"></div>`,
     'Up to 30 calls per person: Starview tokens first, then walk-ins from the last 7 days, then overdue Hot and Warm leads, then those with no follow-up date.')+
   card('2. Target by site (₹ Cr)',table(['Project','Target today','Units','Target '+dt(m.last),'Actual '+dt(m.last),'Units booked'],sites),'Projects without recent non-launch bookings get no target. Starview is in its token phase.')+
   card('3. Missed follow-ups, for the morning huddle',table(['Executive','Tokens','Fresh','Overdue','No follow-up date','Total open to call','Check'],rows),'Each lead is counted once, under the first group that applies.')+
   card('4. Channel partners to call today',table(['Partner','Bookings','₹ Cr','Last walk-in','Why'],calls.map(c=>[c.n,c.bk,[cr(c.v),c.v],[dt(c.lw),c.lw||0],c.last30?'Top booker, keep warm':'Booked before, quiet 30 days'])));
+},
+'Action Hub'(m){
+  return `<div class="row" style="margin-bottom:12px">${Object.keys(HUB).map(k=>`<button data-sec="${k}" aria-selected="${k===sec}">${k}</button>`).join('')}</div>`+HUB[sec](m);
 },
 Today(m){
   const next=m.last+DAY, proj99=m.done+m.run*m.daysLeft, months=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
@@ -430,9 +523,13 @@ function render(){
   if(tab==='Call List'){list(m);$('fp').onchange=$('fe').onchange=()=>list(m)}
 }
 $('tabs').onclick=e=>{if(e.target.tagName==='BUTTON'){tab=e.target.textContent;render()}};
-$('view').onclick=e=>{const th=e.target.closest('th');if(!th)return;const tb=th.closest('table').tBodies[0],i=th.cellIndex,dir=th.dataset.dir==='a'?-1:1;th.dataset.dir=dir>0?'a':'d';
+$('view').onclick=e=>{const go=e.target.closest('[data-go]');if(go){const [t,s2]=go.dataset.go.split('|');tab=t;if(s2)sec=s2;render();return}
+  if(e.target.dataset.sec){sec=e.target.dataset.sec;render();return}
+  if(e.target.classList.contains('copy'))return copyTable(e.target);
+  const th=e.target.closest('th');if(!th)return;const tb=th.closest('table').tBodies[0],i=th.cellIndex,dir=th.dataset.dir==='a'?-1:1;th.dataset.dir=dir>0?'a':'d';
   const v=r=>r.cells[i].dataset.v??r.cells[i].textContent;
   [...tb.rows].sort((a,b)=>{const x=v(a),y=v(b);return dir*(isNaN(x)||isNaN(y)?String(x).localeCompare(y):y-x)}).forEach(r=>tb.appendChild(r))};
+$('view').onchange=e=>{const k=e.target.dataset.pref;if(k&&e.target.value){setPref(k,e.target.value);render()}};
 $('file').onchange=e=>{load([...e.target.files]).then(()=>e.target.value='')};
 $('drop').ondragover=e=>e.preventDefault();$('drop').ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files])};
 $('basis').onchange=$('target').onchange=()=>{plan=null;render()};
