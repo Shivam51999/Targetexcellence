@@ -58,7 +58,7 @@ ol{margin:0;padding-left:20px}li{margin-bottom:7px}svg{width:100%;height:auto;di
 "use strict";
 const $=id=>document.getElementById(id), DAY=864e5, FYS=Date.UTC(2026,3,1), FYE=Date.UTC(2027,2,31);
 const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-let E=new Map(), B=new Map(), tab='Today', plan=null;
+let E=new Map(), B=new Map(), tab="Today's Plan", plan=null;
 
 /* ---------- parsing ---------- */
 const clean=v=>String(v??'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim();
@@ -224,6 +224,29 @@ function leads(m){
 
 /* ---------- views ---------- */
 const VIEWS={
+"Today's Plan"(m){
+  const plan=m.last+DAY, now=new Date(), today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()), stale=Math.round((today-plan)/DAY);
+  if(!m.daysLeft)return card("Today's Plan",'The financial year in this data has ended.');
+  const work=dayWork(m), active=new Set(m.e.filter(x=>x.d>m.last-30*DAY).map(x=>x.se));
+  const rows=[...work].map(([se,a])=>{const n=k=>a.filter(x=>x.why===k).length;
+    return [se,n('Token'),n('Fresh'),n('Overdue'),n('No date'),a.length,active.has(se)?'':['<span class="warn">No walk-ins in 30 days: check or reassign</span>','1']]}).sort((a,b)=>b[5]-a[5]);
+  // site targets: split by each project's last 60 days of non-launch bookings
+  const cap=p=>sum(m.base.filter(x=>x.p===p&&x.d>m.last-60*DAY),val), ps=[...new Set([...m.b,...m.e].map(x=>x.p))], tc=sum(ps,cap)||1;
+  const tToday=m.dayTarget(plan), lastSales=sum(m.b.filter(x=>x.d===m.last),val);
+  let ws=0;for(let d=m.last;d<=FYE;d+=DAY)ws+=m.w[new Date(d).getUTCDay()];
+  const tLast=(m.left+lastSales)*m.w[new Date(m.last).getUTCDay()]/ws;
+  const sites=ps.filter(cap).map(p=>{const s=cap(p)/tc, a=m.b.filter(x=>x.p===p&&x.d===m.last);
+    return [p,[cr(tToday*s),tToday*s],(tToday*s/(sum(m.b.filter(x=>x.p===p),val)/m.b.filter(x=>x.p===p).length)).toFixed(1),[cr(tLast*s),tLast*s],[cr(sum(a,val)),sum(a,val)],a.length]}).sort((a,b)=>b[1][1]-a[1][1]);
+  const cp=cpStats(m), quiet=cp.filter(c=>c.bk&&!c.last30), rest=cp.filter(c=>c.bk&&c.last30).sort((a,b)=>b.v-a.v);
+  const calls=[...quiet,...rest].slice(0,10);
+  return (stale>0?card('Data is old',`<span class="bad">Latest data is ${dt(m.last)}. Upload a fresh export before using this plan.</span>`):'')+
+  `<div class="tiles">${tile('Plan for',dt(plan),DOW[new Date(plan).getUTCDay()])}${tile("Day's target",'₹'+cr(tToday)+' Cr',m.ticket?'≈ '+Math.round(tToday/m.ticket)+' units':'')}${tile(dt(m.last)+' actual','₹'+cr(lastSales)+' Cr','target was ₹'+cr(tLast)+' Cr',lastSales>=tLast?'good':'bad')}</div>`+
+  card('1. Calls for each executive',`<div class="row" style="margin-bottom:8px"><select id="px">${rows.map(r=>`<option>${esc(r[0])}</option>`).join('')}</select><button id="pcopy">Copy for WhatsApp</button><span id="pmsg" class="mut" role="status"></span></div><div id="plist"></div>`,
+    'Up to 30 calls per person: pending tokens first, then walk-ins from the last 7 days, then overdue Hot and Warm leads, then those with no follow-up date.')+
+  card('2. Target by site (₹ Cr)',table(['Project','Target today','Units','Target '+dt(m.last),'Actual '+dt(m.last),'Units booked'],sites),'Projects without recent non-launch bookings get no target. Work their pending tokens instead.')+
+  card('3. Missed follow-ups, for the morning huddle',table(['Executive','Tokens','Fresh','Overdue','No follow-up date','Total open to call','Check'],rows),'Each lead is counted once, under the first group that applies.')+
+  card('4. Channel partners to call today',table(['Partner','Bookings','₹ Cr','Last walk-in','Why'],calls.map(c=>[c.n,c.bk,[cr(c.v),c.v],[dt(c.lw),c.lw||0],c.last30?'Top booker, keep warm':'Booked before, quiet 30 days'])));
+},
 Today(m){
   const next=m.last+DAY, proj99=m.done+m.run*m.daysLeft, months=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
   const mon=Array(12).fill(0);m.b.forEach(x=>mon[(new Date(x.d).getUTCMonth()+9)%12]+=val(x));
@@ -325,6 +348,22 @@ Team(m){
     <button id="copy">Copy shown rows</button><span id="copied" class="mut"></span></div><div id="list"></div>`,
    'Top 500 open leads, ranked by source conversion on that project, lead type, age, status and rating. The score is for ordering calls; it is not a probability.');
 }};
+function dayWork(m){ // executive -> open leads needing a call, most urgent first
+  const plan=m.last+DAY, order={Token:0,Fresh:1,Overdue:2,'No date':3}, out=new Map();
+  leads(m).forEach(x=>{
+    const live=x.lt==='Hot'||x.lt==='Warm';
+    const why=/token/i.test(x.st)?'Token':x.age<=7?'Fresh':live&&x.fu!=null&&x.fu<=plan?'Overdue':live&&x.fu==null?'No date':null;
+    if(why)(out.get(x.se)||out.set(x.se,[]).get(x.se)).push({...x,why});
+  });
+  out.forEach(a=>a.sort((p,q)=>order[p.why]-order[q.why]||q.pri-p.pri));
+  return out;
+}
+function planList(m){
+  const se=$('px').value, L=(dayWork(m).get(se)||[]).slice(0,30);
+  $('plist').innerHTML=table(['Customer','Mobile','Project','Why','Lead','Status','Last remark'],L.map(x=>[x.name,x.mob,x.p,x.why,x.lt||'–',x.st,x.remark.slice(0,90)]));
+  $('pcopy').onclick=()=>{const t=`*${se}: calls for ${dt(m.last+DAY)}*\n`+L.map((x,i)=>`${i+1}. ${x.name} | ${x.mob} | ${x.p} | ${x.why}`).join('\n');
+    navigator.clipboard.writeText(t).then(()=>$('pmsg').textContent=L.length+' calls copied. Paste into WhatsApp.',()=>$('pmsg').textContent='Copy was blocked by the browser.')};
+}
 function cpStats(m){
   const map=new Map(), get=n=>map.get(n.toLowerCase())||map.set(n.toLowerCase(),{n,w:0,last30:0,bk:0,v:0,lw:null}).get(n.toLowerCase());
   m.e.forEach(x=>{if(x.src!=='Channel Partners'||!x.sd||x.sd==='Other')return;const c=get(x.sd);c.w++;if(x.d>m.last-30*DAY)c.last30++;c.lw=Math.max(c.lw||0,x.d)});
@@ -353,6 +392,7 @@ function render(){
   $('view').innerHTML=VIEWS[tab](m);
   if(tab==='Planner'){planOut(m);$('view').oninput=ev=>{const k=ev.target.dataset.k;if(!k)return;const a=k.split('.');(a[0]==='l'?plan.l[a[1]]:plan)[a[a.length-1]]=num(ev.target.value);planOut(m)}}
   else $('view').oninput=null;
+  if(tab==="Today's Plan"&&$('px')){planList(m);$('px').onchange=()=>planList(m)}
   if(tab==='Call List'){list(m);$('fp').onchange=$('fe').onchange=()=>list(m)}
 }
 $('tabs').onclick=e=>{if(e.target.tagName==='BUTTON'){tab=e.target.textContent;render()}};
