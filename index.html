@@ -36,11 +36,18 @@ ol{margin:0;padding-left:20px}li{margin-bottom:7px}svg{width:100%;height:auto;di
 </div>
 <div class="card drop" id="drop">
   <b>Upload Enquiry List and Booked Unit List (.xlsx)</b>
-  <p class="mut">Select both together, or one at a time. Drag and drop works too. Data stays in this browser and is not sent anywhere.</p>
+  <p class="mut">Select both together, or one at a time. Drag and drop works too. Data is saved only in this browser on this device and is not sent anywhere.</p>
   <input type="file" id="file" accept=".xlsx,.xls,.csv" multiple>
   <button id="clear">Clear stored data</button>
   <div id="msg" class="mut" role="status" style="margin-top:8px"></div>
 </div>
+<details class="card" id="bk"><summary><b>Google Sheet backup</b> <span class="mut" id="bkstate" role="status"></span></summary>
+  <div class="row" style="margin-top:8px">
+    <input id="bkurl" type="url" value="https://script.google.com/macros/s/AKfycbxXZ03_rtAGzt8Owh1MSch8IhCZG86FddJ4JcCDuOIXxIc5GOn8-pkcbrA0VzymNuzn/exec" placeholder="Web app URL ending in /exec" style="flex:1;min-width:220px">
+    <button id="bksave">Back up now</button><button id="bkload">Restore from Sheet</button>
+  </div>
+  <div class="mut" style="margin-top:6px">After setup, every upload is backed up automatically. The URL is remembered in this browser. Keep it private: anyone who has it can read the backup.</div>
+</details>
 <div id="app" hidden>
   <div class="row" id="tabs" style="margin-bottom:12px"></div>
   <div id="view"></div>
@@ -102,6 +109,7 @@ async function load(files){
   }
   $('msg').textContent=out.join(' · ')+((await save())?'':' · Could not store in this browser; re-upload next time.');
   plan=null;render();
+  if($('bkurl').value&&!window.claude)await backup();
 }
 
 /* ---------- storage ---------- */
@@ -109,6 +117,41 @@ function idb(mode,fn){return new Promise((res,rej)=>{const o=indexedDB.open('mgl
   o.onerror=()=>rej(o.error);o.onsuccess=()=>{const t=o.result.transaction('s',mode),q=fn(t.objectStore('s'));t.oncomplete=()=>res(q.result);t.onerror=()=>rej(t.error)}})}
 async function save(){try{await idb('readwrite',s=>s.put({E:[...E],B:[...B]},'d'));return true}catch(e){return false}}
 async function restore(){try{const d=await idb('readonly',s=>s.get('d'));if(d){E=new Map(d.E);B=new Map(d.B);render()}}catch(e){}}
+
+/* ---------- Google Sheet backup ---------- */
+const EH=['id','d','h','p','name','mob','src','sd','st','lt','rt','score','se','fu','booked','remark','budget','pref'];
+const BH=['key','d','h','p','name','from','ref','se','cm','av','pt','src','sd','agg','dis'];
+const DATES=['d','fu'], NUMS=['id','h','score','av','pt'];
+const pack=(map,head)=>({head,rows:[...map.values()].map(o=>head.map(k=>o[k]==null?'':DATES.includes(k)?new Date(o[k]).toISOString().slice(0,10):o[k]))});
+const unpack=t=>t.rows.map(row=>Object.fromEntries(t.head.map((k,i)=>{const v=row[i];
+  return [k,DATES.includes(k)?(v?day(v):null):NUMS.includes(k)?(v===''?null:+v):k==='booked'?v==='true':v]})));
+async function call(body){
+  const url=$('bkurl').value.trim();
+  if(!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url))throw new Error('Paste the web app URL ending in /exec.');
+  let res;try{res=await (await fetch(url,{method:'POST',body:JSON.stringify(body)})).json()}
+  catch(e){throw new Error('Could not reach the script. Check the URL and that access is set to Anyone.')}
+  if(res.error)throw new Error(res.error);
+  try{localStorage.setItem('mgl-bk',JSON.stringify({url}))}catch(e){}
+  return res;
+}
+const say=(t,c='mut')=>{$('bkstate').textContent=t;$('bkstate').className=c;if(c==='bad')$('bk').open=true};
+async function backup(){
+  if(!E.size||!B.size)return say('Upload both files before backing up.','bad');
+  say('Backing up…');
+  try{const r=await call({action:'save',tabs:{Enquiries:pack(E,EH),Bookings:pack(B,BH)}});
+    say(`Backed up ${r.enquiries} walk-ins and ${r.bookings} bookings at ${new Date().toLocaleTimeString('en-IN')}`,'good')}
+  catch(e){say('Backup failed: '+e.message,'bad')}
+}
+async function restoreSheet(){
+  say('Restoring…');
+  try{const r=await call({action:'load'});
+    E=new Map(unpack(r.tabs.Enquiries).map(x=>[x.id,x]));B=new Map(unpack(r.tabs.Bookings).map(x=>[x.key,x]));
+    await save();plan=null;render();say(`Restored ${E.size} walk-ins and ${B.size} bookings`,'good')}
+  catch(e){say('Restore failed: '+e.message,'bad')}
+}
+$('bksave').onclick=backup;$('bkload').onclick=restoreSheet;
+try{const c=JSON.parse(localStorage.getItem('mgl-bk'));if(c){$('bkurl').value=c.url}}catch(e){}
+if(window.claude){say('Works only in the downloaded or hosted HTML file, not on the claude.ai link.','warn');$('bksave').disabled=$('bkload').disabled=true}
 
 /* ---------- helpers ---------- */
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -145,7 +188,8 @@ function model(){
   const rate=w=>{const n=Math.min(w,elapsed);return sum(base.filter(x=>x.d>last-n*DAY),val)/n};
   const r={30:rate(30),60:rate(60),90:rate(90)};
   const run=r[30]*.5+r[60]*.3+r[90]*.2;
-  const ticket=base.length?sum(base.filter(x=>x.d>last-90*DAY),val)/Math.max(1,base.filter(x=>x.d>last-90*DAY).length):0;
+  const ticket=b.length?done/b.length:0;
+  const launched=new Set(b.filter(x=>launch.has(x.d)&&x.from==='Token').map(x=>x.p));
   const walk30=e.filter(x=>x.d>last-30*DAY).length/Math.min(30,elapsed);
   // weekday weights from the last 90 days of non-launch bookings (smoothed)
   const wd=Array(7).fill(0);base.filter(x=>x.d>last-91*DAY).forEach(x=>wd[new Date(x.d).getUTCDay()]+=val(x));
@@ -157,7 +201,7 @@ function model(){
   b.forEach(x=>{if(x.from!=='Enquiry')return;const q=E.get(num(x.ref));if(q){bookedMob.add(q.mob);if(x.d>=q.d)lags.push((x.d-q.d)/DAY)}});
   e.forEach(x=>{if(x.booked)bookedMob.add(x.mob)});
   const names=new Set(all.map(x=>x.p+'|'+x.name));
-  return {e,b,base,launch,last,target,done,left,daysLeft,need,elapsed,r,run,ticket,walk30,w,dayTarget,lags,bookedMob,names};
+  return {e,b,base,launch,last,target,done,left,daysLeft,need,elapsed,r,run,ticket,launched,walk30,w,dayTarget,lags,bookedMob,names};
 }
 const DEAD=/not interested|another project|cancel|ignore|wrong|invalid|mismatch|^booked$/i;
 function leads(m){
@@ -189,7 +233,7 @@ Today(m){
   const cp=cpStats(m), dormant=cp.filter(c=>c.bk&&c.last30===0);
   const tp=[...group(tok,x=>x.p)].sort((a,b)=>b[1].length-a[1].length).map(([p,a])=>`${esc(p)} ${a.length}`).join(', ');
   const todo=[
-    tok.length?`<b>Convert the ${tok.length} open tokens</b> (${tp}). Fix a launch or booking date and call every token holder.`:'',
+    tok.length?`<b>Convert the ${tok.length} open tokens</b> (${tp}). Fix the launch date for projects not yet launched, and call every pending token holder.`:'',
     `<b>Call ${od.length} Hot/Warm leads whose follow-up date is due or past.</b> List is under Call List.`,
     `<b>Close within 7 days.</b> ${pct(m.lags.filter(v=>v<=7).length,m.lags.length)} of linked bookings happened within 7 days of the walk-in. ${fresh.length} open leads are that fresh.`,
     hot.length?`<b>Senior closer on ${hot.length} open Hot leads.</b>`:'',
@@ -215,16 +259,18 @@ Planner(m){
   if(!plan){
     const tp=[...group(tokens,x=>x.p)].sort((a,b)=>b[1].length-a[1].length);
     plan={walk:Math.round(m.walk30),conv:+(100*(m.run/Math.max(1,m.ticket))/Math.max(1,m.walk30)).toFixed(1),ticket:+(m.ticket/1e5).toFixed(0),
-      l:[0,1,2].map(i=>({name:tp[i]?tp[i][0]:'New launch '+(i+1),tokens:tp[i]?tp[i][1].length:0,conv:i?15:45,ticket:+(m.ticket/1e5).toFixed(0)}))};
+      l:[0,1,2].map(i=>{const p=tp[i]?tp[i][0]:null, bk=m.b.filter(x=>x.p===p), done=m.launched.has(p);
+        return {name:p||'New launch '+(i+1),note:done?'already launched, pending tokens':!p?'':bk.length?'pending tokens':'not launched yet',
+          tokens:tp[i]?tp[i][1].length:0,conv:!p||(!done&&!bk.length)?45:15,ticket:+((bk.length?sum(bk,val)/bk.length:m.ticket)/1e5).toFixed(1)}})};
   }
   const inp=(k,v)=>`<input type="number" step="any" min="0" data-k="${k}" value="${v}">`;
   return card('What it takes to close the gap',`
    <div class="tiles"><label>Walk-ins per day${inp('walk',plan.walk)}</label><label>Walk-in → booking %${inp('conv',plan.conv)}</label><label>Average unit value ₹ lakh${inp('ticket',plan.ticket)}</label></div>
-   <h2>Launch events before 31 March</h2>
+   <h2>Launches and pending tokens before 31 March</h2>
    <div class="scroll"><table><thead><tr><th>Launch / project</th><th>Tokens</th><th>Token → booking %</th><th>Unit value ₹ lakh</th></tr></thead><tbody>
-   ${plan.l.map((x,i)=>`<tr><td>${esc(x.name)}</td><td>${inp('l.'+i+'.tokens',x.tokens)}</td><td>${inp('l.'+i+'.conv',x.conv)}</td><td>${inp('l.'+i+'.ticket',x.ticket)}</td></tr>`).join('')}</tbody></table></div>
+   ${plan.l.map((x,i)=>`<tr><td>${esc(x.name)}<div class="mut">${x.note}</div></td><td>${inp('l.'+i+'.tokens',x.tokens)}</td><td>${inp('l.'+i+'.conv',x.conv)}</td><td>${inp('l.'+i+'.ticket',x.ticket)}</td></tr>`).join('')}</tbody></table></div>
    <div id="out" style="margin-top:12px"></div>`,
-   'Starting values: walk-ins from the last 30 days, and a conversion that reproduces the current run-rate (launch days excluded), tokens from enquiries still marked Token Generated. Token conversion % is an assumption for you to change, not a measured figure.');
+   'Starting values: walk-ins from the last 30 days, and a conversion that reproduces the current run-rate (launch days excluded), tokens from enquiries still marked Token Generated. Unit value is each project\'s average from the booking sheet (all-project average if it has no bookings). Token conversion % is an assumption for you to change, not a measured figure.');
 },
 Projects(m){
   const L=leads(m), ps=[...new Set([...m.b.map(x=>x.p),...m.e.map(x=>x.p)])];
@@ -235,7 +281,7 @@ Projects(m){
       b30=b.filter(x=>x.d>m.last-30*DAY).length, tk=L.filter(x=>x.p===p&&/token/i.test(x.st)).length,
       share=m.left*cap(p)/tc, lb=b.length?Math.max(...b.map(x=>x.d)):null, all=m.base.filter(x=>x.d>m.last-90*DAY).length/Math.max(1,m.e.filter(x=>x.d>m.last-90*DAY).length);
     const c=e90?b90/e90:0;
-    const sig=tk>30?['Launch ready','good']:w30<15?['Needs walk-ins','warn']:e90<30?['Low data','']:c<all*.6?['Fix closing','bad']:c>all*1.3?['Add budget','good']:['Steady',''];
+    const sig=tk>30?(m.launched.has(p)?['Chase tokens','warn']:['Launch ready','good']):w30<15?['Needs walk-ins','warn']:e90<30?['Low data','']:c<all*.6?['Fix closing','bad']:c>all*1.3?['Add budget','good']:['Steady',''];
     return [p,[cr(sum(b,val)),sum(b,val)],b.length,b30,w30,[e90>=30?pct(b90,e90):'low data',e90>=30?c:-1],L.filter(x=>x.p===p&&x.lt==='Hot').length,tk,[dt(lb),lb||0],[cr(share),share],[cr(share/Math.max(1,m.daysLeft)),share],[`<span class="${sig[1]}">${sig[0]}</span>`,sig[0]]];
   }).sort((a,b)=>b[1][1]-a[1][1])),'Tap a column to sort. Share of gap is split by each project\'s last 60 days of non-launch bookings. Projects with no bookings yet, such as a new launch, get no share; plan them in the Planner. It does not check unsold inventory.');
 },
@@ -288,7 +334,7 @@ function cpStats(m){
 function planOut(m){
   const t=plan.ticket*1e5, steady=plan.walk*plan.conv/100*t*m.daysLeft, lv=sum(plan.l,x=>x.tokens*x.conv/100*x.ticket*1e5), total=m.done+steady+lv, short=m.target-total;
   const perWalk=plan.conv/100*t*m.daysLeft, gapW=Math.max(0,m.left-lv);
-  $('out').innerHTML=`<div class="tiles">${tile('Everyday sales by 31 Mar','₹'+cr(steady)+' Cr')}${tile('Launch sales','₹'+cr(lv)+' Cr')}${tile('Projected FY total','₹'+cr(total)+' Cr',pct(total,m.target)+' of target',short<=0?'good':'bad')}${tile(short>0?'Still short':'Surplus','₹'+cr(Math.abs(short))+' Cr','',short>0?'bad':'good')}</div>
+  $('out').innerHTML=`<div class="tiles">${tile('Everyday sales by 31 Mar','₹'+cr(steady)+' Cr')}${tile('Launch and token sales','₹'+cr(lv)+' Cr')}${tile('Projected FY total','₹'+cr(total)+' Cr',pct(total,m.target)+' of target',short<=0?'good':'bad')}${tile(short>0?'Still short':'Surplus','₹'+cr(Math.abs(short))+' Cr','',short>0?'bad':'good')}</div>
    ${perWalk?`<p>To close the whole gap after launches you need <b>${Math.ceil(gapW/perWalk)} walk-ins/day</b> at ${plan.conv}% conversion, or <b>${(plan.walk?100*gapW/(plan.walk*t*m.daysLeft):0).toFixed(1)}% conversion</b> at ${plan.walk} walk-ins/day.</p>`:''}
    ${short>0?`<p>Or add launches: about <b>${Math.ceil(short/(t*.45))} more tokens</b> at 45% conversion and ₹${plan.ticket} lakh.</p>`:''}`;
 }
