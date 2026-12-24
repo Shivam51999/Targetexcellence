@@ -451,7 +451,7 @@ function dayView(){
     <b class="tm ${!t.done&&at(t)&&at(t)<now?'bad':''}">${t.time||'Any time'}</b><div><b>${esc(t.title)}</b><small>${t.kind} · ${t.pri} priority${t.date<d?' · carried over from '+dt(day(t.date)):''}</small></div>
     <div class="row">${t.kind==='Meeting'?`<button data-p="mom" data-id="${t.id}">Write minutes</button>`:''}<a class="btn" target="_blank" rel="noopener" href="${gcal(t)}">Add to Google Calendar</a><button data-p="move" data-id="${t.id}">Tomorrow</button><button data-p="del" data-id="${t.id}">Delete</button></div></div>`).join('')||'<span class="mut">Nothing planned for this day yet.</span>';
   return card('What to do next',sug,'Ranked by urgency from your planner, meeting actions and sales data.')+
-   card('Daily planner',`<div class="row"><label>Day <input type="date" data-p="day" value="${d}"></label><span id="pmsg2" class="mut" role="status"></span></div>
+   card('Daily planner',`<div class="row"><label>Day <input type="date" data-p="day" value="${d}"></label><button data-p="wa">Copy for WhatsApp</button><span id="pmsg2" class="mut" role="status"></span></div>
     <form id="addf" class="row" style="margin:10px 0"><input id="t_title" placeholder="Task or meeting" required style="flex:2;min-width:200px">
      <select id="t_kind" aria-label="Type"><option>Task</option><option>Meeting</option><option>Call</option><option>Site visit</option></select>
      <input id="t_time" type="time" aria-label="Time"><select id="t_pri" aria-label="Priority"><option>High</option><option selected>Medium</option><option>Low</option></select>
@@ -461,6 +461,11 @@ function dayView(){
 async function dayClick(el){
   const k=el.dataset.p, t=el.dataset.id&&tasks().find(x=>x.id===el.dataset.id);
   if(k==='day')return;
+  if(k==='wa'){const d=planDay||todayISO(), today=todayISO();
+    const list=tasks().filter(a=>a.date===d||(d===today&&a.date<today&&!a.done)).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
+    const text=[`*Plan for ${dt(day(d))}*`,...(list.length?list.map((a,i)=>`${i+1}. ${a.time||'Any time'} - ${a.title}${a.done?' (done)':''}`):['Nothing planned yet.']),
+      ...(d===today?['','*Priorities*',...suggestions().slice(0,5).map(a=>`- ${a.title}`)]:[])].join('\n');
+    return navigator.clipboard.writeText(text).then(()=>$('pmsg2').textContent='Copied. Paste into WhatsApp.',()=>$('pmsg2').textContent='Copy was blocked by the browser.')}
   if(k==='sug')await putTask(newTask({title:el.dataset.title,pri:el.dataset.pri}));
   else if(k==='done')await putTask({...t,done:el.checked});
   else if(k==='move'){const n=new Date();n.setDate(n.getDate()+1);await putTask({...t,date:isoOf(n),done:false})}
