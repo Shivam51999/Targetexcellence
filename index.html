@@ -38,6 +38,11 @@ ol{margin:0;padding-left:20px}li{margin-bottom:7px}svg{width:100%;height:auto;di
 .task{grid-template-columns:auto 80px minmax(0,1fr) auto}.task.done{opacity:.55}.next small,.task small{display:block;color:var(--mut)}.task input[type=checkbox]{width:20px;height:20px;accent-color:var(--s1)}
 a.btn{font:600 15px Rajdhani,system-ui,sans-serif;color:var(--ink);border:1px solid #2a4370;border-radius:4px;padding:7px 12px;text-decoration:none;background:#0a1122}
 @media(max-width:700px){.next,.task{grid-template-columns:auto minmax(0,1fr)}.next>.row,.task>.row{grid-column:1/-1}}
+#vbtn{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;font-size:26px;z-index:30;border-color:var(--s1);box-shadow:0 0 22px var(--s1)}
+#vbtn.live{border-color:var(--bad);box-shadow:0 0 30px var(--bad);animation:pulse 1.2s infinite}@keyframes pulse{50%{transform:scale(1.1)}}
+#vpanel{position:fixed;right:18px;bottom:90px;width:min(380px,calc(100vw - 36px));z-index:29;background:var(--card);border:1px solid var(--s1);border-radius:6px;box-shadow:0 0 30px rgba(34,211,238,.35);padding:12px}
+#vlog{max-height:260px;overflow:auto;margin:8px 0}#vlog div{padding:6px 10px;border-radius:4px;margin-bottom:6px}#vlog .me{background:var(--soft);margin-left:40px}#vlog .bot{border:1px solid var(--line);margin-right:20px}
+main{padding-bottom:90px}@media(prefers-reduced-motion:reduce){#vbtn.live{animation:none}}
 </style>
 </head>
 <body>
@@ -69,6 +74,13 @@ a.btn{font:600 15px Rajdhani,system-ui,sans-serif;color:var(--ink);border:1px so
   <div id="view"></div>
 </div>
 </main>
+<button id="vbtn" aria-label="Talk to the dashboard">🎤</button>
+<div id="vpanel" hidden>
+  <div class="row" style="justify-content:space-between"><b>Voice assistant</b><label class="mut"><input type="checkbox" id="vsound" checked> Speak replies</label><button id="vclose" aria-label="Close">✕</button></div>
+  <div id="vlog" aria-live="polite"><div class="bot">Ask: "How are sales?", "What should I do next?", "Mithila sales", or "Remind me to call partners at 4 PM".</div></div>
+  <form id="vform" class="row"><input id="vtext" placeholder="Or type here" style="flex:1"><button>Ask</button></form>
+  <div id="vstate" class="mut" role="status" style="margin-top:6px"></div>
+</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 "use strict";
@@ -714,6 +726,85 @@ $('drop').ondragover=e=>e.preventDefault();$('drop').ondrop=e=>{e.preventDefault
 $('basis').onchange=$('target').onchange=()=>{plan=null;render()};
 let arm=false;$('clear').onclick=async()=>{if(!arm){arm=true;$('clear').textContent='Tap again to clear';setTimeout(()=>{arm=false;$('clear').textContent='Clear stored data'},4000);return}
   E=new Map();B=new Map();plan=null;try{await idb('readwrite',s=>s.delete('d'))}catch(e){}$('msg').textContent='Stored data cleared.';render()};
+/* ---------- voice assistant: browser speech recognition and speech output ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null, talking=false;
+function parseWhen(t){ // "... tomorrow at 4:30 pm" -> {title,date,time}
+  const n=new Date(); let date=todayISO(), time='';
+  if(/\btomorrow\b/i.test(t)){n.setDate(n.getDate()+1);date=isoOf(n)}
+  const m=t.match(/\b(?:at|by)\s+(\d{1,2})(?:[:. ](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?(?=\s|$)/i);
+  if(m){let h=+m[1];const ap=(m[3]||'').toLowerCase();
+    if(ap.startsWith('p')&&h<12)h+=12;else if(ap.startsWith('a')&&h===12)h=0;else if(!ap&&h<=7)h+=12; // bare 1 to 7 means afternoon
+    if(h<24)time=String(h).padStart(2,'0')+':'+(m[2]||'00')}
+  return {date,time,title:t.replace(m?m[0]:'','').replace(/\b(today|tomorrow)\b/i,'').replace(/\s+/g,' ').trim()};
+}
+const rs=v=>cr(v)+' crore';
+const openTab=(t,s)=>{tab=t;if(s)sec=s;render()};
+async function answer(said){
+  const q=said.toLowerCase().trim();
+  let x;
+  if((x=said.match(/^\s*(?:please\s+)?(?:add|create|set)?\s*(?:a\s+)?(task|reminder|meeting|call)\s+(?:to\s+|for\s+)?(.+)|^\s*remind me (?:to\s+)?(.+)|^\s*schedule (?:a\s+)?(meeting)\s+(.+)/i))){
+    const kind=/meeting/i.test(x[1]||x[4]||'')?'Meeting':/call/i.test(x[1]||'')?'Call':'Task', w=parseWhen(x[2]||x[3]||x[5]);
+    if(!w.title)return 'What should I call it?';
+    if(/^with\b/i.test(w.title))w.title=kind+' '+w.title;
+    const msg=await putTask(newTask({...w,kind}));openTab('My Day');
+    return `${kind} added: ${w.title}, ${w.date===todayISO()?'today':'tomorrow'}${w.time?' at '+w.time:', with no time'}. ${/not updated|Could not/.test(msg)?msg:''}`;
+  }
+  if((x=said.match(/^\s*(?:take\s+(?:a\s+)?)?note\s+(?:that\s+)?(.+)/i))){
+    draft.notes+=(draft.notes?'\n':'')+x[1];keepDraft();openTab('Meetings');return 'Noted in the meeting draft. Say save meeting when you finish.'}
+  if(/save (the )?(meeting|minutes|mom)/.test(q)){
+    if(!draft.title&&!draft.notes)return 'The meeting draft is empty.';
+    M.set(draft.id,{...structuredClone(draft),updated:Date.now(),deleted:false});const msg=await storeMom();openTab('Meetings');return 'Meeting saved. '+msg}
+  if((E.size&&B.size)&&(x=q.match(/^(?:please )?(?:open|show|go to)\s+(.+)/))){const k=Object.keys(VIEWS).find(v=>x[1].replace(/\W/g,'').includes(v.replace(/\W/g,'').toLowerCase()));if(k){openTab(k);return 'Opened '+k+'.'}
+    const h=Object.keys(HUB).find(v=>x[1].includes(v.toLowerCase().split(' ')[0]));if(h){openTab('Action Hub',h);return 'Opened '+h+'.'}}
+  if(/what.*(next|should i do)|priorit|suggest|urgent/.test(q)){openTab('My Day');const s=suggestions().slice(0,3);return s.length?'Top priorities. '+s.map((a,i)=>`${i+1}, ${a.title}.`).join(' '):'Nothing urgent right now.'}
+  if(/my (day|plan|schedule|tasks|meetings)/.test(q)){openTab('My Day');const t=tasks().filter(a=>!a.done&&a.date===todayISO()).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
+    return t.length?`You have ${t.length} open today. `+t.slice(0,5).map(a=>(a.time?a.time+', ':'')+a.title).join('. '):'Nothing open on your planner today.'}
+  if(!E.size||!B.size)return 'Please upload the enquiry and booking files first.';
+  const m=model(), proj_=[...new Set(m.e.map(a=>a.p))].find(p=>p.toLowerCase().split(' ').filter(w=>!['mangalam','destination','gold','life'].includes(w)).some(w=>new RegExp('\\b'+w+'\\b').test(q))||(/life ?park/.test(q)&&/life park/i.test(p)));
+  if(/token/.test(q)){openTab('Action Hub','Starview');const n=starTokens(m).length,g=+pref('goal',600);return `Starview has ${n} open tokens against a goal of ${g}.`}
+  if(/weak|strong|best|top (player|perform|executive)|player|ranking/.test(q)){openTab('Team');const r=playerIndex(m).ranked, f=b=>r.filter(a=>a.band===b).slice(0,3).map(a=>a.se).join(', ');return `Strong: ${f('Strong')}. Needing support: ${r.filter(a=>a.band==='Weak').slice(-3).map(a=>a.se).join(', ')}.`}
+  if(/partner|\bcp\b/.test(q)){openTab('Action Hub','Partners');const c=cpStats(m), quiet=c.filter(a=>a.bk&&!a.last30);return `${quiet.length} partners who booked before have been silent for 30 days. The top partner is ${c[0]?c[0].n:'not available'}.`}
+  if(/follow.?up/.test(q)){openTab('Call List');const n=leads(m).filter(a=>(a.lt==='Hot'||a.lt==='Warm')&&(a.fu==null||a.fu<m.last)).length;return `${n} Hot and Warm leads have a late or missing follow up date.`}
+  if(proj_){const b=m.b.filter(a=>a.p===proj_), e30=m.e.filter(a=>a.p===proj_&&a.d>m.last-30*DAY).length;openTab('Projects');
+    return `${proj_}: ${b.length} units booked worth ${rs(sum(b,val))} this year, ${b.filter(a=>a.d>m.last-30*DAY).length} units and ${e30} walk ins in the last 30 days.`}
+  if(/walk.?in|enquir/.test(q)){const n=m.e.filter(a=>a.d===m.last).length;openTab('Days & Time');return `${n} walk ins on ${dt(m.last)}, and about ${Math.round(m.walk30)} a day over the last 30 days.`}
+  if(/forecast|predict|end of|march|will (we|i)/.test(q)){openTab('Planner');return `At the current pace, without new launches, 31 March ends near ${rs(m.done+m.run*m.daysLeft)}, against a target of ${rs(m.target)}.`}
+  if(/yesterday|last day|latest day/.test(q)){const b=m.b.filter(a=>a.d===m.last);openTab("Today's Plan");return `On ${dt(m.last)}, ${b.length} units were booked, worth ${rs(sum(b,val))}.`}
+  if(/today.*target|target.*today|per day|daily/.test(q)){openTab("Today's Plan");return `The weighted target for ${dt(m.last+DAY)} is ${rs(m.dayTarget(m.last+DAY))}. The average needed per day is ${rs(m.need)}.`}
+  if(/sale|booked|booking|achiev|target|gap|status|summary|how (are|am)/.test(q)){openTab('Today');return `Booked ${rs(m.done)}, which is ${pct(m.done,m.target)} of target. The gap is ${rs(m.left)} with ${m.daysLeft} days left, so ${rs(m.need)} a day. Data is up to ${dt(m.last)}.`}
+  return 'I did not catch that. Ask about sales, today\'s target, forecast, a project, tokens, partners, team, follow ups or what to do next. Or say: remind me to call the team at 4 PM.';
+}
+const vlog=(who,t)=>{$('vlog').insertAdjacentHTML('beforeend',`<div class="${who}">${esc(t)}</div>`);$('vlog').scrollTop=1e9};
+function speak(text){return new Promise(done=>{
+  if(!window.speechSynthesis||!$('vsound').checked)return done();
+  speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-IN';let over=false;const end=()=>{if(!over){over=true;done()}};
+  u.onend=u.onerror=end;setTimeout(end,3000+text.length*90);speechSynthesis.speak(u)})}
+async function handle(said){
+  vlog('me',said);
+  if(/^\s*(stop|bye|thank you|thanks|band karo)\b/i.test(said)){talking=false;vstate('Voice stopped.');return speak('Okay.')}
+  let a;try{a=await answer(said)}catch(e){a='Something went wrong: '+e.message}
+  vlog('bot',a);await speak(a);
+}
+const vstate=t=>{$('vstate').textContent=t;$('vbtn').classList.toggle('live',talking)};
+function listen(){
+  if(!talking)return;
+  let heard=false;rec=new SR();rec.lang='en-IN';rec.interimResults=false;
+  rec.onresult=async e=>{heard=true;const t=e.results[0][0].transcript;vstate('Thinking…');await handle(t);listen()};
+  rec.onerror=e=>{if(e.error!=='no-speech'&&e.error!=='aborted'){talking=false;vstate(e.error==='not-allowed'?'Microphone is blocked. Allow it from the address bar.':e.error==='network'?'Speech needs an internet connection.':'Voice error: '+e.error)}};
+  rec.onend=()=>{if(!heard&&talking){talking=false;vstate('Stopped after silence. Tap the mic to talk.')}};
+  try{rec.start();vstate('Listening… say "stop" to end.')}catch(e){talking=false;vstate('Could not start the microphone.')}
+}
+function toggleVoice(){
+  $('vpanel').hidden=false;
+  if(window.claude)return vstate('The mic works in the downloaded HTML file only. You can type here.');
+  if(!SR)return vstate('This browser has no speech recognition. Use Chrome. You can type here.');
+  talking=!talking;
+  if(talking){window.speechSynthesis&&speechSynthesis.cancel();listen()}else{rec&&rec.abort();window.speechSynthesis&&speechSynthesis.cancel();vstate('Voice off.')}
+}
+$('vbtn').onclick=toggleVoice;
+$('vclose').onclick=()=>{talking=false;rec&&rec.abort();window.speechSynthesis&&speechSynthesis.cancel();vstate('');$('vpanel').hidden=true};
+$('vform').onsubmit=e=>{e.preventDefault();const t=$('vtext').value.trim();if(t){$('vtext').value='';handle(t)}};
 restore().then(loadMom);
 </script>
 </body>
