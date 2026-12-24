@@ -32,6 +32,12 @@ th{position:sticky;top:0;background:#0e1730;color:var(--s1);cursor:pointer;font-
 .meter{height:14px;background:var(--soft);border:1px solid var(--line);border-radius:2px;overflow:hidden}.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--mag),var(--s1));box-shadow:0 0 16px var(--s1)}
 ol{margin:0;padding-left:20px}li{margin-bottom:7px}svg{width:100%;height:auto;display:block}svg text{fill:var(--mut);font-size:11px}svg rect{filter:drop-shadow(0 0 4px rgba(34,211,238,.7))}
 .drop{border:1px dashed #2a4370;text-align:center;padding:20px}summary{cursor:pointer}textarea{width:100%;margin-top:8px;font:600 16px Rajdhani,system-ui,sans-serif;color:var(--ink);background:#0a1122;border:1px solid #2a4370;border-radius:4px;padding:10px}.act{margin-bottom:6px}.primary{border-color:var(--s1);color:var(--s1)}@media(max-width:520px){h1{font-size:18px;letter-spacing:1px;overflow-wrap:anywhere}input[type=file]{max-width:100%}.board{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.tile b,.sig b{font-size:19px;overflow-wrap:anywhere}}
+.rem{border:1px solid #2a4370;border-radius:4px;padding:10px 14px;margin-bottom:12px;background:var(--card)}.rem.on{border-color:var(--warn);box-shadow:0 0 20px -2px var(--warn)}.rem .row{margin:3px 0}.rem b{flex:1;min-width:200px}
+.next,.task{display:grid;gap:10px;align-items:center;padding:10px 12px;margin-bottom:8px;border:1px solid var(--line);border-radius:4px}
+.next{--c:var(--good);grid-template-columns:90px minmax(0,1fr) auto;border-left:3px solid var(--c);box-shadow:-5px 0 14px -7px var(--c)}.next.a{--c:var(--warn)}.next.r{--c:var(--bad)}.next>span{color:var(--c);font:700 11px Orbitron,sans-serif}
+.task{grid-template-columns:auto 80px minmax(0,1fr) auto}.task.done{opacity:.55}.next small,.task small{display:block;color:var(--mut)}.task input[type=checkbox]{width:20px;height:20px;accent-color:var(--s1)}
+a.btn{font:600 15px Rajdhani,system-ui,sans-serif;color:var(--ink);border:1px solid #2a4370;border-radius:4px;padding:7px 12px;text-decoration:none;background:#0a1122}
+@media(max-width:700px){.next,.task{grid-template-columns:auto minmax(0,1fr)}.next>.row,.task>.row{grid-column:1/-1}}
 </style>
 </head>
 <body>
@@ -43,6 +49,7 @@ ol{margin:0;padding-left:20px}li{margin-bottom:7px}svg{width:100%;height:auto;di
     <label>Target ₹ Cr <input type="number" id="target" value="1200" style="width:90px"></label>
   </div>
 </div>
+<div id="rem" class="rem" role="status" aria-live="polite"></div>
 <div class="card drop" id="drop">
   <b>Upload Enquiry List and Booked Unit List (.xlsx)</b>
   <p class="mut">Select both together, or one at a time. Drag and drop works too. Data is saved only in this browser on this device and is not sent anywhere.</p>
@@ -67,7 +74,7 @@ ol{margin:0;padding-left:20px}li{margin-bottom:7px}svg{width:100%;height:auto;di
 "use strict";
 const $=id=>document.getElementById(id), DAY=864e5, FYS=Date.UTC(2026,3,1), FYE=Date.UTC(2027,2,31);
 const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-let E=new Map(), B=new Map(), tab="Today's Plan", plan=null;
+let E=new Map(), B=new Map(), tab='My Day', plan=null;
 
 /* ---------- parsing ---------- */
 const clean=v=>String(v??'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim();
@@ -343,7 +350,7 @@ function numbersText(){
   return `Numbers as on ${dt(m.last)}:\n- Booked: Rs ${cr(m.done)} Cr of ${cr(m.target)} Cr (${pct(m.done,m.target)})\n- Needed per day: Rs ${cr(m.need)} Cr | current pace: Rs ${cr(m.run)} Cr\n- Starview tokens: ${starTokens(m).length}\n- Hot/Warm follow-ups late or undated: ${late}`;
 }
 function momView(){
-  const d=draft, live=[...M.values()].filter(x=>!x.deleted).sort((a,b)=>b.date.localeCompare(a.date)||b.updated-a.updated), today=todayISO();
+  const d=draft, live=[...M.values()].filter(x=>!x.deleted&&x.type!=='_task').sort((a,b)=>b.date.localeCompare(a.date)||b.updated-a.updated), today=todayISO();
   const open=live.flatMap(x=>x.actions.map((a,i)=>({...a,i,x}))).filter(a=>a.task&&!a.done).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'));
   const owners=[...new Set([...[...E.values()].map(x=>x.se),...open.map(a=>a.owner)])].filter(Boolean).sort();
   const f=(k,v,extra='')=>`<input data-m="${k}" value="${esc(v)}" ${extra}>`;
@@ -379,7 +386,106 @@ function momInput(t){
   else return;
   keepDraft();
 }
+/* ---------- daily planner, reminders and next-step suggestions ---------- */
+// Planner items are stored with the meetings (type '_task'), so they back up to the same Sheet tab.
+let planDay=null;
+const PRI={High:3,Medium:2,Low:1};
+const tasks=()=>[...M.values()].filter(x=>x.type==='_task'&&!x.deleted).map(x=>({id:x.id,date:x.date,title:x.title,...x.actions[0]}));
+const at=t=>t.time?new Date(t.date+'T'+t.time):null;
+const isoOf=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+async function putTask(t){
+  const {id,date,title,...rest}=t;
+  M.set(id,{id,updated:Date.now(),deleted:!!rest.deleted,date,type:'_task',title,attendees:'',notes:'',actions:[rest]});
+  delete M.get(id).actions[0].deleted;
+  const msg=await storeMom();remind();return msg;
+}
+const newTask=o=>({id:'T'+Date.now()+Math.floor(Math.random()*999),date:todayISO(),time:'',kind:'Task',pri:'Medium',lead:10,done:false,...o});
+function suggestions(){
+  const out=[], now=new Date(), h=now.getHours(), today=todayISO(), add=(score,title,why,go)=>out.push({score,title,why,go});
+  const mine=tasks().filter(t=>!t.done);
+  mine.filter(t=>t.date<today||(t.date===today&&at(t)&&at(t)<now)).forEach(t=>add(90+PRI[t.pri]*3,'Finish or move: '+t.title,'Overdue on your planner','My Day|'));
+  mine.filter(t=>t.date===today&&at(t)&&at(t)>=now&&at(t)-now<=36e5).forEach(t=>add(96,'Get ready: '+t.title,'Starts at '+t.time,'My Day|'));
+  const meets=[...M.values()].filter(x=>x.type!=='_task'&&!x.deleted);
+  const late=meets.flatMap(x=>x.actions).filter(a=>a.task&&!a.done&&a.due&&a.due<today);
+  if(late.length)add(82,`Chase ${late.length} overdue meeting action${late.length>1?'s':''}`,[...new Set(late.map(a=>a.owner||'owner not set'))].slice(0,4).join(', '),'Meetings|');
+  if(!E.size||!B.size)add(100,'Upload today\'s Enquiry and Booked Unit files','Suggestions need your sales data','My Day|');
+  else{
+    const m=model(), L=leads(m), age=Math.round((day(today)-m.last)/DAY), dow=now.getDay();
+    if(age>1)add(94,'Upload a fresh export',`Latest data is ${dt(m.last)}`,'My Day|');
+    const closing=L.filter(x=>x.age>=5&&x.age<=7&&(x.lt==='Hot'||x.lt==='Warm')).length;
+    if(closing)add(78,`Put a senior closer on ${closing} leads at day 5 to 7`,'They leave the first-week window in the next two days','Action Hub|First 7 days');
+    const fu=L.filter(x=>(x.lt==='Hot'||x.lt==='Warm')&&(x.fu==null||x.fu<m.last)).length;
+    if(fu)add(h<13?76:66,`Get follow-up dates fixed on ${fu} Hot and Warm leads`,'Take it executive by executive','Today\'s Plan|');
+    const goal=+pref('goal',600), n=starTokens(m).length, left=Math.max(1,Math.round((day(pref('date','2027-01-31'))-m.last)/DAY));
+    if(n<goal)add(70,`Push Starview tokens: ${Math.ceil((goal-n)/left)} needed a day`,`${n} of ${goal} so far`,'Action Hub|Starview');
+    if(dow>=3&&dow<=5)add(dow===5?86:74,'Confirm weekend visit invites','Weekends bring most walk-ins','Action Hub|Weekend');
+    const q=cpStats(m).filter(c=>c.bk&&!c.last30).length;
+    if(q)add(56,`Call 10 of the ${q} quiet channel partners`,'They booked before and have gone silent','Action Hub|Partners');
+  }
+  if(!meets.some(x=>x.date===today))add(h<12?80:58,'Hold the team huddle and record the minutes','No meeting saved today','Meetings|');
+  if(h>=18&&!mine.some(t=>t.date>today))add(72,'Plan tomorrow before you close','Nothing planned after today','My Day|');
+  const have=new Set(tasks().filter(t=>t.date===today).map(t=>t.title));
+  return out.filter(s=>!have.has(s.title)).sort((a,b)=>b.score-a.score).slice(0,6);
+}
+function dayView(){
+  const today=todayISO(), d=planDay||today, now=new Date();
+  const list=tasks().filter(t=>t.date===d||(d===today&&t.date<today&&!t.done)).sort((a,b)=>a.done-b.done||(a.time||'99').localeCompare(b.time||'99')||PRI[b.pri]-PRI[a.pri]);
+  const gcal=t=>{const s=at(t)||new Date(t.date+'T09:00'), f=x=>x.toISOString().replace(/[-:]|\.\d{3}/g,'');
+    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(t.title)}&dates=${f(s)}/${f(new Date(s.getTime()+18e5))}`};
+  const sug=suggestions().map(s=>{const tag=s.score>=85?['r','■ URGENT']:s.score>=68?['a','▲ HIGH']:['g','● NORMAL'];
+    return `<div class="next ${tag[0]}"><span>${tag[1]}</span><div><b>${esc(s.title)}</b><small>${esc(s.why)}</small></div><div class="row"><button data-go="${esc(s.go)}">Open</button><button data-p="sug" data-title="${esc(s.title)}" data-pri="${s.score>=68?'High':'Medium'}">Add to my day</button></div></div>`}).join('')||'<span class="mut">Nothing urgent right now.</span>';
+  const rows=list.map(t=>`<div class="task${t.done?' done':''}"><input type="checkbox" data-p="done" data-id="${t.id}" ${t.done?'checked':''} aria-label="Done">
+    <b class="tm ${!t.done&&at(t)&&at(t)<now?'bad':''}">${t.time||'Any time'}</b><div><b>${esc(t.title)}</b><small>${t.kind} · ${t.pri} priority${t.date<d?' · carried over from '+dt(day(t.date)):''}</small></div>
+    <div class="row">${t.kind==='Meeting'?`<button data-p="mom" data-id="${t.id}">Write minutes</button>`:''}<a class="btn" target="_blank" rel="noopener" href="${gcal(t)}">Add to Google Calendar</a><button data-p="move" data-id="${t.id}">Tomorrow</button><button data-p="del" data-id="${t.id}">Delete</button></div></div>`).join('')||'<span class="mut">Nothing planned for this day yet.</span>';
+  return card('What to do next',sug,'Ranked by urgency from your planner, meeting actions and sales data.')+
+   card('Daily planner',`<div class="row"><label>Day <input type="date" data-p="day" value="${d}"></label><span id="pmsg2" class="mut" role="status"></span></div>
+    <form id="addf" class="row" style="margin:10px 0"><input id="t_title" placeholder="Task or meeting" required style="flex:2;min-width:200px">
+     <select id="t_kind" aria-label="Type"><option>Task</option><option>Meeting</option><option>Call</option><option>Site visit</option></select>
+     <input id="t_time" type="time" aria-label="Time"><select id="t_pri" aria-label="Priority"><option>High</option><option selected>Medium</option><option>Low</option></select>
+     <label>Remind <select id="t_lead"><option value="0">on time</option><option value="10" selected>10 min before</option><option value="30">30 min before</option><option value="60">1 hour before</option></select></label>
+     <button class="primary">Add</button></form>${rows}`,'Reminders ring only while this page is open. For a phone reminder, use Add to Google Calendar and save the event.');
+}
+async function dayClick(el){
+  const k=el.dataset.p, t=el.dataset.id&&tasks().find(x=>x.id===el.dataset.id);
+  if(k==='day')return;
+  if(k==='sug')await putTask(newTask({title:el.dataset.title,pri:el.dataset.pri}));
+  else if(k==='done')await putTask({...t,done:el.checked});
+  else if(k==='move'){const n=new Date();n.setDate(n.getDate()+1);await putTask({...t,date:isoOf(n),done:false})}
+  else if(k==='del'){if(el.textContent!=='Tap again'){el.textContent='Tap again';return}await putTask({...t,deleted:true})}
+  else if(k==='mom'){draft={...blank(),title:t.title,date:t.date};keepDraft();tab='Meetings'}
+  render();
+}
+async function addTask(){
+  const title=$('t_title').value.trim();if(!title)return;
+  const msg=await putTask(newTask({title,date:planDay||todayISO(),time:$('t_time').value,kind:$('t_kind').value,pri:$('t_pri').value,lead:+$('t_lead').value}));
+  render();if($('pmsg2'))$('pmsg2').textContent=msg;
+}
+/* reminders */
+let told=new Set(JSON.parse(pref('told','[]')));
+function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)();[0,.25,.5].forEach(s=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g).connect(a.destination);o.start(a.currentTime+s);o.stop(a.currentTime+s+.15)})}catch(e){}}
+function remind(){
+  const now=new Date(), today=todayISO(), open=tasks().filter(t=>!t.done&&t.date<=today);
+  const ring=t=>t.snooze||at(t)-t.lead*6e4; // snooze delays the reminder, not the planned time
+  const due=open.filter(t=>t.date===today&&at(t)&&ring(t)<=now).sort((a,b)=>at(a)-at(b));
+  due.forEach(t=>{const key=t.id+t.date+t.time+(t.snooze||'');if(told.has(key))return;told.add(key);setPref('told',JSON.stringify([...told].slice(-200)));beep();
+    try{if(window.Notification&&Notification.permission==='granted')new Notification((t.kind==='Meeting'?'Meeting: ':'Reminder: ')+t.title,{body:'At '+t.time,requireInteraction:true})}catch(e){}});
+  const next=open.filter(t=>t.date===today&&at(t)&&!due.includes(t)).sort((a,b)=>at(a)-at(b))[0];
+  const alerts=!window.claude&&window.Notification&&Notification.permission==='default'?'<button data-r="allow">Turn on pop-up alerts</button>':'';
+  $('rem').className='rem'+(due.length?' on':'');
+  $('rem').innerHTML=(due.length?due.slice(0,3).map(t=>`<div class="row"><b>⏰ ${t.time} · ${esc(t.title)}</b><button data-r="done" data-id="${t.id}">Done</button><button data-r="snooze" data-id="${t.id}">Snooze 15 min</button></div>`).join('')+(due.length>3?`<span>+${due.length-3} more in My Day</span>`:''):
+    `<div class="row"><b>⏰ ${next?`Next: ${next.time} · ${esc(next.title)}`:`${open.length} open item${open.length===1?'':'s'} on your planner`}</b><button data-r="open">Open My Day</button>${alerts}</div>`);
+}
+async function remClick(e){
+  const k=e.target.dataset.r;if(!k)return;
+  if(k==='open'){tab='My Day';planDay=null;return render()}
+  if(k==='allow'){await Notification.requestPermission();return remind()}
+  const t=tasks().find(x=>x.id===e.target.dataset.id);
+  if(k==='done')await putTask({...t,done:true});
+  if(k==='snooze')await putTask({...t,snooze:Date.now()+15*6e4});
+  if(tab==='My Day')render();
+}
 const VIEWS={
+'My Day'(){return dayView()},
 "Today's Plan"(m){
   const plan=m.last+DAY, now=new Date(), today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()), stale=Math.round((today-plan)/DAY);
   if(!m.daysLeft)return card("Today's Plan",'The financial year in this data has ended.');
@@ -578,7 +684,9 @@ function list(m){
 function render(){
   const has=E.size||B.size;$('app').hidden=false;
   if(!has){$('asof').textContent='FY 2026-27 · no data loaded';if(!draft)return;
-    $('tabs').innerHTML='<button role="tab" aria-selected="true">Meetings</button>';$('view').innerHTML=momView();$('view').oninput=ev=>momInput(ev.target);return}
+    if(tab!=='Meetings')tab='My Day';
+    $('tabs').innerHTML=['My Day','Meetings'].map(k=>`<button role="tab" aria-selected="${k===tab}">${k}</button>`).join('');
+    $('view').innerHTML=VIEWS[tab]();$('view').oninput=tab==='Meetings'?ev=>momInput(ev.target):null;remind();return}
   const m=model();
   $('asof').textContent=`Data up to ${dt(m.last)} · ${E.size.toLocaleString('en-IN')} walk-ins · ${m.b.length} bookings`+(!E.size?' · enquiry file missing':!B.size?' · booking file missing':'');
   $('tabs').innerHTML=Object.keys(VIEWS).map(k=>`<button role="tab" aria-selected="${k===tab}">${k}</button>`).join('');
@@ -586,17 +694,21 @@ function render(){
   if(tab==='Planner'){planOut(m);$('view').oninput=ev=>{const k=ev.target.dataset.k;if(!k)return;const a=k.split('.');(a[0]==='l'?plan.l[a[1]]:plan)[a[a.length-1]]=num(ev.target.value);planOut(m)}}
   else $('view').oninput=tab==='Meetings'&&draft?ev=>momInput(ev.target):null;
   if(tab==="Today's Plan"&&$('px')){planList(m);$('px').onchange=()=>planList(m)}
+  remind();
   if(tab==='Call List'){list(m);$('fp').onchange=$('fe').onchange=()=>list(m)}
 }
 $('tabs').onclick=e=>{if(e.target.tagName==='BUTTON'){tab=e.target.textContent;render()}};
 $('view').onclick=e=>{const go=e.target.closest('[data-go]');if(go){const [t,s2]=go.dataset.go.split('|');tab=t;if(s2)sec=s2;render();return}
   if(e.target.dataset.sec){sec=e.target.dataset.sec;render();return}
   if(e.target.dataset.do)return momClick(e.target);
+  if(e.target.dataset.p)return dayClick(e.target);
   if(e.target.classList.contains('copy'))return copyTable(e.target);
   const th=e.target.closest('th');if(!th)return;const tb=th.closest('table').tBodies[0],i=th.cellIndex,dir=th.dataset.dir==='a'?-1:1;th.dataset.dir=dir>0?'a':'d';
   const v=r=>r.cells[i].dataset.v??r.cells[i].textContent;
   [...tb.rows].sort((a,b)=>{const x=v(a),y=v(b);return dir*(isNaN(x)||isNaN(y)?String(x).localeCompare(y):y-x)}).forEach(r=>tb.appendChild(r))};
-$('view').onchange=e=>{const k=e.target.dataset.pref;if(k&&e.target.value){setPref(k,e.target.value);render()}};
+$('view').onsubmit=e=>{e.preventDefault();if(e.target.id==='addf')addTask()};
+$('rem').onclick=remClick;setInterval(()=>{if(draft)remind()},20000);
+$('view').onchange=e=>{if(e.target.dataset.p==='day'){planDay=e.target.value||null;return render()}const k=e.target.dataset.pref;if(k&&e.target.value){setPref(k,e.target.value);render()}};
 $('file').onchange=e=>{load([...e.target.files]).then(()=>e.target.value='')};
 $('drop').ondragover=e=>e.preventDefault();$('drop').ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files])};
 $('basis').onchange=$('target').onchange=()=>{plan=null;render()};
