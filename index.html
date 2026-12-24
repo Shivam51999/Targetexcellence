@@ -331,6 +331,14 @@ Weekend(m){
   return card('Next weekend',`<div class="tiles">${[d,d+DAY].filter(x=>x<=FYE).map(x=>tile(DOW[new Date(x).getUTCDay()]+' '+dt(x),'₹'+cr(m.dayTarget(x))+' Cr','≈ '+Math.round(m.dayTarget(x)/m.ticket)+' units')).join('')}${tile('Buyers to invite',L.length,'Hot and Warm, visited 2 to 45 days ago')}</div>`)+
    list_('Invite list',['Customer','Mobile','Project','Executive','Lead','Status','Days since visit'],L.slice(0,200).map(x=>[x.name,x.mob,x.p,x.se,x.lt,x.st,x.age]),'Top 200 by priority.');
 }};
+const waBar='<div class="row" style="margin-bottom:8px"><button class="wacopy">Copy for WhatsApp</button><span class="mut" role="status"></span></div>';
+function copyWA(btn){ // one block per table row, readable on a phone
+  const c=btn.closest('.card'), t=c.querySelector('table'), out=btn.nextElementSibling, head=[...t.tHead.rows[0].cells].map(x=>x.textContent);
+  const lines=[...t.tBodies[0].rows].map((row,i)=>{const v=[...row.cells].map(x=>x.textContent);
+    return `${i+1}. *${v[0]}*\n   `+v.slice(1).map((x,j)=>x?`${head[j+1]}: ${x}`:'').filter(Boolean).join(' | ')});
+  const text=`*${c.querySelector('h2').textContent.replace(/^\d\. /,'')}*\nData up to ${dt(model().last)}\n\n`+lines.join('\n');
+  navigator.clipboard.writeText(text).then(()=>out.textContent='Copied. Paste into WhatsApp.',()=>out.textContent='Copy was blocked by the browser.');
+}
 function copyTable(btn){
   const t=btn.closest('.card').querySelector('table'), txt=[...t.rows].map(r=>[...r.cells].map(c=>c.textContent).join('\t')).join('\n'), out=btn.nextElementSibling;
   navigator.clipboard.writeText(txt).then(()=>out.textContent=(t.rows.length-1)+' rows copied. Paste into Excel or WhatsApp.',()=>out.textContent='Copy was blocked by the browser.');
@@ -523,9 +531,9 @@ const VIEWS={
   `<div class="tiles">${tile('Plan for',dt(plan),DOW[new Date(plan).getUTCDay()])}${tile("Day's target",'₹'+cr(tToday)+' Cr',m.ticket?'≈ '+Math.round(tToday/m.ticket)+' units':'')}${tile(dt(m.last)+' actual','₹'+cr(lastSales)+' Cr','target was ₹'+cr(tLast)+' Cr',lastSales>=tLast?'good':'bad')}</div>`+
   card('1. Calls for each executive',`<div class="row" style="margin-bottom:8px"><select id="px">${rows.map(r=>`<option>${esc(r[0])}</option>`).join('')}</select><button id="pcopy">Copy for WhatsApp</button><span id="pmsg" class="mut" role="status"></span></div><div id="plist"></div>`,
     'Up to 30 calls per person: Starview tokens first, then walk-ins from the last 7 days, then overdue Hot and Warm leads, then those with no follow-up date.')+
-  card('2. Target by site (₹ Cr)',table(['Project','Target today','Units','Target '+dt(m.last),'Actual '+dt(m.last),'Units booked'],sites),'Projects without recent non-launch bookings get no target. Starview is in its token phase.')+
-  card('3. Missed follow-ups, for the morning huddle',table(['Executive','Tokens','Fresh','Overdue','No follow-up date','Total open to call','Check'],rows),'Each lead is counted once, under the first group that applies.')+
-  card('4. Channel partners to call today',table(['Partner','Bookings','₹ Cr','Last walk-in','Why'],calls.map(c=>[c.n,c.bk,[cr(c.v),c.v],[dt(c.lw),c.lw||0],c.last30?'Top booker, keep warm':'Booked before, quiet 30 days'])));
+  card('2. Target by site (₹ Cr)',waBar+table(['Project','Target today','Units','Target '+dt(m.last),'Actual '+dt(m.last),'Units booked'],sites),'Projects without recent non-launch bookings get no target. Starview is in its token phase.')+
+  card('3. Missed follow-ups, for the morning huddle',waBar+table(['Executive','Tokens','Fresh','Overdue','No follow-up date','Total open to call','Check'],rows),'Each lead is counted once, under the first group that applies.')+
+  card('4. Channel partners to call today',waBar+table(['Partner','Bookings','₹ Cr','Last walk-in','Why'],calls.map(c=>[c.n,c.bk,[cr(c.v),c.v],[dt(c.lw),c.lw||0],c.last30?'Top booker, keep warm':'Booked before, quiet 30 days'])));
 },
 'Action Hub'(m){
   return `<div class="row" style="margin-bottom:12px">${Object.keys(HUB).map(k=>`<button data-sec="${k}" aria-selected="${k===sec}">${k}</button>`).join('')}</div>`+HUB[sec](m);
@@ -720,6 +728,7 @@ $('view').onclick=e=>{const go=e.target.closest('[data-go]');if(go){const [t,s2]
   if(e.target.dataset.sec){sec=e.target.dataset.sec;render();return}
   if(e.target.dataset.do)return momClick(e.target);
   if(e.target.dataset.p)return dayClick(e.target);
+  if(e.target.classList.contains('wacopy'))return copyWA(e.target);
   if(e.target.classList.contains('copy'))return copyTable(e.target);
   const th=e.target.closest('th');if(!th)return;const tb=th.closest('table').tBodies[0],i=th.cellIndex,dir=th.dataset.dir==='a'?-1:1;th.dataset.dir=dir>0?'a':'d';
   const v=r=>r.cells[i].dataset.v??r.cells[i].textContent;
