@@ -77,6 +77,7 @@ main{padding-bottom:90px}@media(prefers-reduced-motion:reduce){#vbtn.live{animat
 <button id="vbtn" aria-label="Talk to the dashboard">🎤</button>
 <div id="vpanel" hidden>
   <div class="row" style="justify-content:space-between"><b>Voice assistant</b><label class="mut"><input type="checkbox" id="vsound" checked> Speak replies</label><button id="vclose" aria-label="Close">✕</button></div>
+  <div class="row" style="margin-top:8px"><select id="vvoice" aria-label="Voice" style="flex:1;min-width:0"></select><button id="vtest" type="button">Test voice</button></div>
   <div id="vlog" aria-live="polite"><div class="bot">Ask: "How are sales?", "What should I do next?", "Mithila sales", or "Remind me to call partners at 4 PM".</div></div>
   <form id="vform" class="row"><input id="vtext" placeholder="Or type here" style="flex:1"><button>Ask</button></form>
   <div id="vstate" class="mut" role="status" style="margin-top:6px"></div>
@@ -776,9 +777,16 @@ async function answer(said){
   return 'I did not catch that. Ask about sales, today\'s target, forecast, a project, tokens, partners, team, follow ups or what to do next. Or say: remind me to call the team at 4 PM.';
 }
 const vlog=(who,t)=>{$('vlog').insertAdjacentHTML('beforeend',`<div class="${who}">${esc(t)}</div>`);$('vlog').scrollTop=1e9};
+// natural (neural) voices first, then Indian English
+const voiceScore=v=>(/natural|neural|premium|enhanced/i.test(v.name)?8:0)+(/^en[-_]IN/i.test(v.lang)?4:/^en/i.test(v.lang)?1:-20)+(/google|online|siri/i.test(v.name)?2:0);
+const voices=()=>window.speechSynthesis&&speechSynthesis.getVoices?[...speechSynthesis.getVoices()].filter(v=>/^(en|hi)/i.test(v.lang)).sort((a,b)=>voiceScore(b)-voiceScore(a)):[];
+const chosen=()=>voices().find(v=>v.name===pref('voice',''))||voices()[0];
+function fillVoices(){const c=chosen();$('vvoice').innerHTML=voices().map(v=>`<option value="${esc(v.name)}"${v===c?' selected':''}>${esc(v.name.replace(/^Microsoft |^Google /,''))} (${v.lang})</option>`).join('')||'<option>Default voice</option>'}
+// names in capitals are read letter by letter by some voices
+const sayable=t=>t.replace(/\b[A-Z]{3,}\b/g,w=>w[0]+w.slice(1).toLowerCase());
 function speak(text){return new Promise(done=>{
   if(!window.speechSynthesis||!$('vsound').checked)return done();
-  speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-IN';let over=false;const end=()=>{if(!over){over=true;done()}};
+  speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(sayable(text)), v=chosen();if(v){u.voice=v;u.lang=v.lang}else u.lang='en-IN';let over=false;const end=()=>{if(!over){over=true;done()}};
   u.onend=u.onerror=end;setTimeout(end,3000+text.length*90);speechSynthesis.speak(u)})}
 async function handle(said){
   vlog('me',said);
@@ -803,6 +811,9 @@ function toggleVoice(){
   if(talking){window.speechSynthesis&&speechSynthesis.cancel();listen()}else{rec&&rec.abort();window.speechSynthesis&&speechSynthesis.cancel();vstate('Voice off.')}
 }
 $('vbtn').onclick=toggleVoice;
+fillVoices();if(window.speechSynthesis)speechSynthesis.onvoiceschanged=fillVoices;
+$('vvoice').onchange=()=>setPref('voice',$('vvoice').value);
+$('vtest').onclick=()=>{$('vsound').checked=true;speak('Good morning Shivam. Here is your sales update for today.')};
 $('vclose').onclick=()=>{talking=false;rec&&rec.abort();window.speechSynthesis&&speechSynthesis.cancel();vstate('');$('vpanel').hidden=true};
 $('vform').onsubmit=e=>{e.preventDefault();const t=$('vtext').value.trim();if(t){$('vtext').value='';handle(t)}};
 restore().then(loadMom);
